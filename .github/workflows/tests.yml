@@ -1,0 +1,41 @@
+name: tests
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    env:
+      # Windows 控制台默认 cp1252，测试与 CLI 输出含中文，统一按 UTF-8 处理
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: 单元测试
+        run: python -m unittest discover -p "test_signoff*.py" -v
+
+      - name: 离线自检（内置真实制造包）
+        run: python -m signoff selftest
+
+      - name: 缺陷注入基准
+        run: python -m signoff benchmark
