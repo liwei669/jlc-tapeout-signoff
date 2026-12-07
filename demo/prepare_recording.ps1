@@ -82,14 +82,21 @@ if (-not $Project) {
     $elapsed = [int]((Get-Date) - $started).TotalSeconds
     $latest = Get-ChildItem $OutDir -Directory | Sort-Object LastWriteTime | Select-Object -Last 1
     $package = Join-Path $latest.FullName "package"
+    # 录屏时终端提示符在仓库根目录，打印相对路径：既能直接粘贴，也不暴露用户名
+    $relPackage = "$OutDir\$($latest.Name)\package"
+    if ([System.IO.Path]::IsPathRooted($OutDir)) {
+        $relPackage = Resolve-Path -Relative $package
+    }
     Write-Host ""
     Write-Host "本次导出耗时 ${elapsed}s（第二次会明显更快）。"
-    Write-Host "录屏时 1:35 镜头用这条命令："
+    Write-Host "录屏时 1:35 镜头用这条命令（仓库根目录直接粘贴）："
     Write-Host ""
-    Write-Host ('  python -m signoff check "' + $package + '"')
+    Write-Host ('  python -m signoff check "' + $relPackage + '"')
     Write-Host ""
-    Write-Host "要看报告的路径："
-    Write-Host ("  " + (Join-Path $latest.FullName "report"))
+    Write-Host "要看报告的路径（相对仓库根目录）："
+    Write-Host ("  " + (Split-Path -Parent $relPackage) + "\report")
+    Write-Host ""
+    Write-Host "注：目录名来自工程文件夹名；若要连工程名一起脱敏，先把整个工程文件夹复制并改名，再对副本执行 collect。"
 }
 
 Write-Step "准备完成"

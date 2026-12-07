@@ -9,11 +9,13 @@
 3. `python -m signoff selftest`，必须出现 `PASS  无问题`。
 4. `python demo\mutants_demo.py`，必须出现 4 次 `结论：FAIL`：`blocker=1`、`error=53 warn=102`、`error=2`、`error=1`。
 5. 终端宽度 120 列以上（`$Host.UI.RawUI.WindowSize.Width` 应 ≥120），1920x1080 下字号保证 13px 等效可读。
-6. 工程副本放 `C:\boards\`，路径里不含用户名；本卡命令默认工程是 `C:\boards\CH224K-PD-多快充协议诱骗模块.eprj3`。
-7. 第二块板的包要在 `out\signoff\多层控制板-<时间>\package`；没有就录前把上次导出目录整个拷进来（`check` 只读，不改包）。
-8. 关掉含私人路径的窗口：资源管理器、聊天工具、编辑器里的其它工程。
-9. 预设四个窗口：`report.md`、`index.html`、`board.png`、`docs\benchmark.md`，切换不等加载。
-10. 多厂商镜头可选：`docs\evidence\multivendor\` 下两份记录已入库，现场直接打开，不必重跑模型。
+6. 工程放哪都行，但**录屏最好用副本**：把整个工程文件夹（`.eprj3` 与 `pcb/`、`sch/` 一起）复制到 `C:\boards\CH224K\`，`.eprj3` 同步改名成 `CH224K.eprj3`；这样命令行与产物目录里不出现原始工程名。不想复制也行，直接对原工程跑 `collect`（它自己会再复制一份工作副本，原工程零改动）。
+7. 录前先跑一次预演，它会真实导出并把 1:35 要用的命令打印成相对路径，直接复制：
+   `powershell -ExecutionPolicy Bypass -File demo\prepare_recording.ps1 -Project "C:\boards\CH224K\CH224K.eprj3"`
+8. 第二块板的包要在 `out\signoff\多层控制板-<时间>\package`；没有就录前把上次导出目录整个拷进来（`check` 只读，不改包）。
+9. 关掉含私人路径的窗口：资源管理器、聊天工具、编辑器里的其它工程。
+10. 预设四个窗口：`report.md`、`index.html`、`board.png`、`docs\benchmark.md`，切换不等加载。
+11. 多厂商镜头可选：`docs\evidence\multivendor\` 下两份记录已入库，现场直接打开，不必重跑模型。
 
 ## 主表：照着敲、照着念
 
