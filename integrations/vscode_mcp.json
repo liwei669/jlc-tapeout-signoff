@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "tapeout-signoff": {
+      "type": "stdio",
+      "command": "C:\\\\path\\\\to\\\\repo\\\\.venv\\\\Scripts\\\\python.exe",
+      "args": [
+        "C:\\\\path\\\\to\\\\repo\\\\signoff_mcp.py",
+        "--allowed-root",
+        "C:\\\\path\\\\to\\\\repo"
+      ]
+    }
+  }
+}

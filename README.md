@@ -375,9 +375,11 @@ python -m signoff --help
 }
 ```
 
-### 10.1 协议级调用
+### 10.1 协议级调用与宿主接入
 
 `demo/mcp_client_demo.py` 用标准 MCP 客户端（`mcp` 包，stdio + JSON-RPC）拉起服务、列出工具、调一次真实签核。这条演示不依赖任何模型厂商，证明工具侧只依赖 MCP 协议。
+
+`integrations/` 下给了 Claude Desktop、Cursor、VS Code 三份可直接改路径使用的配置，以及共用约定说明：见 [宿主接入](integrations/README.md)。
 
 ### 10.2 多厂商模型接入
 

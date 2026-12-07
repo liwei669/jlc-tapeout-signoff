@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "tapeout-signoff": {
+      "command": "C:\\\\path\\\\to\\\\repo\\\\.venv\\\\Scripts\\\\python.exe",
+      "args": [
+        "C:\\\\path\\\\to\\\\repo\\\\signoff_mcp.py",
+        "--allowed-root",
+        "C:\\\\path\\\\to\\\\repo",
+        "--allowed-root",
+        "C:\\\\boards"
+      ]
+    }
+  }
+}
