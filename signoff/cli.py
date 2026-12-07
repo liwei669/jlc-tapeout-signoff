@@ -1,0 +1,160 @@
+"""命令行入口：collect（导制造包）/ check（签核）。"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import collect as collect_mod
+from . import __version__
+from .check import check_with_guard, run_check
+
+EXIT_PASS = 0
+EXIT_FAIL = 2
+EXIT_UNKNOWN = 3
+
+
+def _is_package(path: Path) -> bool:
+    return path.is_dir() and (path / "gerber.zip").exists() and (path / "ipc356a.txt").exists()
+
+
+def _summary(report) -> str:
+    counts = report.counts()
+    parts = [f"{k}={v}" for k, v in sorted(counts.items())]
+    return f"{report.verdict}  " + (" ".join(parts) if parts else "无问题")
+
+
+def cmd_collect(args: argparse.Namespace) -> int:
+    result = collect_mod.collect(
+        args.project,
+        args.out,
+        cli=args.cli,
+        copy_project=not args.no_copy,
+        keep_work=args.keep_work,
+    )
+    print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
+    print(f"\n制造包：{result.package_dir}")
+    print(f"清单：{result.manifest_path}")
+    if result.warnings:
+        for w in result.warnings:
+            print(f"警告：{w}", file=sys.stderr)
+    return EXIT_PASS
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    if _is_package(target):
+        package = target
+        run_dir = Path(args.out).resolve() if args.out else package.parent / "report"
+        result = check_with_guard(package, out_dir=run_dir, with_artwork=not args.no_artwork)
+    else:
+        collected = collect_mod.collect(
+            target,
+            args.out or "out/signoff",
+            cli=args.cli,
+            copy_project=not args.no_copy,
+            keep_work=args.keep_work,
+        )
+        package = Path(collected.package_dir)
+        run_dir = Path(collected.out_dir) / "report"
+        result = check_with_guard(package, out_dir=run_dir, with_artwork=not args.no_artwork)
+
+    report = result.report
+    print(f"工程：{report.project}")
+    print(f"结论：{_summary(report)}")
+    for f in sorted(report.findings, key=lambda x: (x.severity != "blocker", x.severity != "error", x.code))[: args.limit]:
+        loc = f"{f.refdes}.{f.pin}" if f.refdes else "-"
+        coord = f" @({f.x:.2f},{f.y:.2f})" if f.x is not None else ""
+        print(f"  [{f.severity:7}] {f.code:28} {loc:14}{coord} {f.message}")
+    if len(report.findings) > args.limit:
+        print(f"  ... 其余 {len(report.findings) - args.limit} 条见报告")
+    for name, path in result.artifacts.items():
+        print(f"{name}: {path}")
+    if args.json:
+        print(json.dumps([f.as_dict() for f in report.findings], ensure_ascii=False, indent=2))
+    if report.verdict == "FAIL":
+        return EXIT_FAIL
+    if report.verdict == "UNKNOWN":
+        return EXIT_UNKNOWN
+    return EXIT_PASS
+
+
+def cmd_selftest(args: argparse.Namespace) -> int:
+    from .fixtures import package_dir
+
+    pkg = package_dir()
+    print(f"使用样本：{pkg}")
+    result = run_check(pkg, out_dir=args.out or (pkg.parent / "selftest"))
+    print(_summary(result.report))
+    for f in result.report.findings:
+        print(f"  [{f.severity:7}] {f.code:28} {f.message}")
+    return EXIT_PASS if result.report.verdict != "FAIL" else EXIT_FAIL
+
+
+def cmd_benchmark(args: argparse.Namespace) -> int:
+    from .benchmark import run_benchmark
+    from .fixtures import package_dir
+
+    package = Path(args.target).resolve() if args.target else package_dir()
+    print(f"基准样本：{package}")
+    summary = run_benchmark(package, out_dir=args.out or (package.parent / "benchmark"), kinds=set(args.kinds) if args.kinds else None)
+    clean = summary["clean"]
+    print(
+        f"干净板：{clean['verdict']}  问题 {clean['findings']} 条  error/blocker {clean['error_or_blocker']} 条  {clean['runtime_ms']} ms"
+    )
+    print(f"变异体：{summary['total']}  命中 {summary['detected']}  召回 {summary['recall'] * 100:.1f}%  平均 {summary['avg_runtime_ms']} ms")
+    for kind, s in summary["by_kind"].items():
+        print(f"  {kind:16} {s['detected']}/{s['total']}  {s['recall'] * 100:.0f}%")
+    missed = [r for r in summary["mutants"] if not r["detected"]]
+    for r in missed:
+        print(f"  未命中：{r['name']}（期望 {r['expected_codes']}，实际 {r['codes']}）")
+    return EXIT_PASS if summary["recall"] >= 0.8 and not clean["error_or_blocker"] else EXIT_FAIL
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="signoff",
+        description="投板签核：从嘉立创EDA工程导出制造包，反推 artwork 连通性并做三源同构比对。",
+    )
+    parser.add_argument("--version", action="version", version=f"tapeout-signoff {__version__}")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("collect", help="导出制造包（Gerber/钻孔/CPL/BOM/IPC-356/叠层/网表）")
+    c.add_argument("project", help="工程路径（.eprj3 文件或包含它的工程目录）")
+    c.add_argument("--out", default="out/signoff", help="输出根目录（默认 out/signoff）")
+    c.add_argument("--cli", default=None, help="嘉立创EDA CLI 路径（默认自动查找）")
+    c.add_argument("--no-copy", action="store_true", help="不复制工程副本，直接打开原工程（只读）")
+    c.add_argument("--keep-work", action="store_true", default=True, help="保留 _work 临时目录（默认保留）")
+    c.set_defaults(func=cmd_collect)
+
+    k = sub.add_parser("check", help="对工程或制造包执行签核")
+    k.add_argument("target", help="工程路径，或已导出的 package 目录")
+    k.add_argument("--out", default=None, help="输出目录（默认放在工程导出目录下的 report/）")
+    k.add_argument("--cli", default=None, help="嘉立创EDA CLI 路径")
+    k.add_argument("--no-copy", action="store_true", help="不复制工程副本")
+    k.add_argument("--no-artwork", action="store_true", help="跳过 Gerber 反推连通性（只做源侧对账）")
+    k.add_argument("--keep-work", action="store_true", default=True)
+    k.add_argument("--limit", type=int, default=30, help="终端最多显示多少条问题")
+    k.add_argument("--json", action="store_true", help="额外输出 JSON 明细")
+    k.set_defaults(func=cmd_check)
+
+    s = sub.add_parser("selftest", help="用仓库内置真实样本跑一遍（离线）")
+    s.add_argument("--out", default=None)
+    s.set_defaults(func=cmd_selftest)
+
+    b = sub.add_parser("benchmark", help="缺陷注入基准：召回/误报/耗时")
+    b.add_argument("target", nargs="?", default=None, help="制造包目录（默认用内置样本）")
+    b.add_argument("--out", default=None)
+    b.add_argument("--kinds", nargs="*", default=None, help="只跑指定变异类型")
+    b.set_defaults(func=cmd_benchmark)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

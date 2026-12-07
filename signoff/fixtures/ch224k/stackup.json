@@ -1,0 +1,114 @@
+{
+  "layers": [
+    {
+      "layerId": 3,
+      "layerName": "Top Silkscreen Layer",
+      "layerType": "TOP_SILK",
+      "kind": "other",
+      "material": null,
+      "thickness": 0,
+      "permittivity": 0,
+      "lossTangent": 0,
+      "isKeepIsland": true,
+      "zIndex": 1
+    },
+    {
+      "layerId": 7,
+      "layerName": "Top Paste Mask Layer",
+      "layerType": "TOP_PASTE_MASK",
+      "kind": "other",
+      "material": null,
+      "thickness": 0,
+      "permittivity": 0,
+      "lossTangent": 0,
+      "isKeepIsland": true,
+      "zIndex": 2
+    },
+    {
+      "layerId": 5,
+      "layerName": "Top Solder Mask Layer",
+      "layerType": "TOP_SOLDER_MASK",
+      "kind": "other",
+      "material": "",
+      "thickness": 0.394,
+      "permittivity": 3.3,
+      "lossTangent": 0.02,
+      "isKeepIsland": true,
+      "zIndex": 3
+    },
+    {
+      "layerId": 1,
+      "layerName": "Top Layer",
+      "layerType": "TOP",
+      "kind": "copper",
+      "material": null,
+      "thickness": 1.379,
+      "permittivity": 0,
+      "lossTangent": 0,
+      "isKeepIsland": true,
+      "zIndex": 4
+    },
+    {
+      "layerId": 361,
+      "layerName": "Dielectric1",
+      "layerType": "SUBSTRATE",
+      "kind": "dielectric",
+      "material": "FR4",
+      "thickness": 59.449,
+      "permittivity": 4.5,
+      "lossTangent": 0,
+      "isKeepIsland": true,
+      "zIndex": 5
+    },
+    {
+      "layerId": 2,
+      "layerName": "Bottom Layer",
+      "layerType": "BOTTOM",
+      "kind": "copper",
+      "material": null,
+      "thickness": 1.3779999999999997,
+      "permittivity": 0,
+      "lossTangent": 0,
+      "isKeepIsland": true,
+      "zIndex": 6
+    },
+    {
+      "layerId": 6,
+      "layerName": "Bottom Solder Mask Layer",
+      "layerType": "BOT_SOLDER_MASK",
+      "kind": "other",
+      "material": "",
+      "thickness": 0.394,
+      "permittivity": 3.3,
+      "lossTangent": 0.02,
+      "isKeepIsland": true,
+      "zIndex": 7
+    },
+    {
+      "layerId": 8,
+      "layerName": "Bottom Paste Mask Layer",
+      "layerType": "BOT_PASTE_MASK",
+      "kind": "other",
+      "material": null,
+      "thickness": 0,
+      "permittivity": 0,
+      "lossTangent": 0,
+      "isKeepIsland": true,
+      "zIndex": 8
+    },
+    {
+      "layerId": 4,
+      "layerName": "Bottom Silkscreen Layer",
+      "layerType": "BOT_SILK",
+      "kind": "other",
+      "material": null,
+      "thickness": 0,
+      "permittivity": 0,
+      "lossTangent": 0,
+      "isKeepIsland": true,
+      "zIndex": 9
+    }
+  ],
+  "totalThickness": 62.994,
+  "unit": "mil"
+}
