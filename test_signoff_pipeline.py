@@ -54,6 +54,46 @@ class PipelineTest(unittest.TestCase):
             located = (f.x is not None and f.y is not None) or f.refdes
             self.assertTrue(located, f"缺少定位信息：{f.code} {f.message}")
 
+    def test_timeout_error_carries_actionable_hint(self):
+        """导出超时不能只说“超时了”：要提示残留 EDA 进程或负载原因。"""
+        import subprocess
+
+        from signoff.collect import CollectError, _parse_envelope, running_eda_processes
+
+        count = running_eda_processes()
+        self.assertIsInstance(count, int)
+        self.assertGreaterEqual(count, 0)
+
+        proc = subprocess.CompletedProcess(
+            args=["lceda-pro", "invoke"],
+            returncode=0,
+            stdout=(
+                '{"ok": false, "error": {"code": "REQUEST_TIMEOUT", '
+                '"message": "invoke timed out after 119750ms"}}'
+            ),
+            stderr="",
+        )
+        with self.assertRaises(CollectError) as caught:
+            _parse_envelope(proc, "invoke:open_pcb.js")
+        message = str(caught.exception)
+        self.assertIn("REQUEST_TIMEOUT", message)
+        # 有残留进程时给关闭命令，没有时给排查建议，两条路都必须可操作
+        self.assertTrue("lceda-pro" in message or "负载" in message, message)
+
+    def test_tasklist_csv_pids_are_parsed(self):
+        """收尾靠 PID 差集，解析必须只认 lceda-pro，且不受其它进程干扰。"""
+        from signoff.collect import _pids_from_tasklist
+
+        sample = (
+            '"lceda-pro.exe","1234","Console","1","120,000 K"\n'
+            '"lceda-pro.exe","98765","Console","1","90,000 K"\n'
+            '"notepad.exe","42","Console","1","8,000 K"\n'
+            "\n"
+        )
+        self.assertEqual(_pids_from_tasklist(sample), {1234, 98765})
+        self.assertEqual(_pids_from_tasklist(""), set())
+        self.assertEqual(_pids_from_tasklist("info: no tasks are running"), set())
+
 
 if __name__ == "__main__":
     unittest.main()

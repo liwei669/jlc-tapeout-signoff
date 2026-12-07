@@ -24,6 +24,78 @@ DEFAULT_CLI = r"C:\Program Files\lceda-pro\lceda-pro.exe"
 JS_DIR = Path(__file__).resolve().parent / "js"
 
 
+def _pids_from_tasklist(text: str) -> set[int]:
+    """从 tasklist /FO CSV 输出里抠出 lceda-pro 的 PID；纯函数，便于测试。"""
+    pids: set[int] = set()
+    for line in (text or "").splitlines():
+        parts = [piece.strip().strip('"') for piece in line.split('","')]
+        if len(parts) < 2 or "lceda-pro" not in parts[0].lower():
+            continue
+        try:
+            pids.add(int(parts[1].strip('"')))
+        except ValueError:
+            continue
+    return pids
+
+
+def _eda_pids() -> set[int]:
+    if os.name != "nt":
+        return set()
+    try:
+        completed = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq lceda-pro.exe", "/NH", "/FO", "CSV"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return _pids_from_tasklist(completed.stdout or "")
+
+
+def running_eda_processes() -> int:
+    """统计本机残留的 lceda-pro 进程数；非 Windows 或查询失败返回 0。
+
+    实测踩过：上一次导出留下的无窗口进程会占住单实例锁，下一次 open 或 invoke
+    就在 120 秒预算里空转直到 REQUEST_TIMEOUT，看起来像"工程太大"，其实是残留进程。
+    """
+    return len(_eda_pids())
+
+
+def cleanup_spawned_eda(pids_before: set[int]) -> int:
+    """收尾：结束本次导出新拉起的 lceda-pro 进程，返回结束个数。
+
+    只结束「本次运行之前不存在」的 PID——用户自己开着的 EDA 窗口不会被波及。
+    已经过 session close --destroy 后仍可能残留无窗口的子进程，它们会堵住下一次导出。
+    """
+    if os.name != "nt":
+        return 0
+    killed = 0
+    for pid in sorted(_eda_pids() - pids_before):
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/F"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                creationflags=_creationflags(),
+            )
+            killed += 1
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return killed
+
+
+def _timeout_hint() -> str:
+    count = running_eda_processes()
+    if count:
+        return (
+            f"；检测到 {count} 个 lceda-pro 进程仍在运行（多为上次导出残留），"
+            "关掉后重试：Get-Process lceda-pro | Stop-Process -Force"
+        )
+    return "；未检测到残留进程，可能是本机负载高或工程较大，可加 --keep-work 保留 _work 目录排查"
+
+
 class CollectError(RuntimeError):
     def __init__(self, message: str, *, step: str = "", detail: str = "") -> None:
         super().__init__(message)
@@ -82,7 +154,7 @@ def run_cli(cli: str, args: list[str], *, timeout: float = 120.0) -> subprocess.
         )
     except subprocess.TimeoutExpired as exc:
         raise CollectError(
-            f"CLI 调用超时：{args[0]}",
+            f"CLI 调用超时：{args[0]}{_timeout_hint()}",
             step=args[0],
             detail=(exc.stdout or "")[-2000:] if isinstance(exc.stdout, str) else "",
         ) from exc
@@ -110,8 +182,12 @@ def _parse_envelope(proc: subprocess.CompletedProcess, step: str) -> dict:
         )
     if not payload.get("ok"):
         err = payload.get("error") or {}
+        code = err.get("code") or "UNKNOWN"
+        message = f"{step} 失败：{code} {err.get('message') or ''}".strip()
+        if code in {"REQUEST_TIMEOUT", "TIMEOUT"}:
+            message += _timeout_hint()
         raise CollectError(
-            f"{step} 失败：{err.get('code') or 'UNKNOWN'} {err.get('message') or ''}".strip(),
+            message,
             step=step,
             detail=json.dumps(err, ensure_ascii=False)[:2000],
         )
@@ -244,6 +320,7 @@ def collect(
         result.files["project_copy"] = str(copy_dir)
 
     session: str | None = None
+    pids_before = _eda_pids()
     try:
         t0 = time.time()
         session = open_project(cli_path, str(open_path), headless=headless)
@@ -305,6 +382,10 @@ def collect(
     finally:
         if session:
             close_session(cli_path, session)
+        # close --destroy 只关会话窗口，无窗口的子进程会留着堵住下一次导出，这里收尾
+        killed = cleanup_spawned_eda(pids_before)
+        if killed:
+            result.steps.append({"step": "cleanup_eda", "killed": killed})
 
     after = hash_tree(project_root)
     changed = sorted(k for k in set(original_hashes) | set(after) if original_hashes.get(k) != after.get(k))

@@ -4,11 +4,18 @@
 
 | 脚本 | 作用 | 是否依赖嘉立创EDA |
 | --- | --- | --- |
+| `prepare_recording.ps1` | 录前预跑：版本、自检、四个变异、基准全跑一遍；传 `-Project` 时顺手真实导出并打印录制要用的命令 | 传 `-Project` 时依赖 |
 | `run_demo.ps1` | 一条命令把六步演示跑完（总览 → 导出 → 签核 → 缺陷注入 → 基准 → 异常处理） | 加 `-Offline` 时不依赖 |
 | `mutants_demo.py` | 4 个单点缺陷注入：桥连、层偏、漏焊盘、CPL 转错 | 否 |
 | `abnormal_demo.py` | 制造包缺文件、工程路径不存在，验证退出码 2 与 1 | 否 |
 | `mcp_client_demo.py` | 标准 MCP 客户端调一次签核（协议级，与模型厂商无关） | 否 |
 | `multivendor_demo.py` | 大模型自行决定调工具，产出多厂商接入实测记录 | 否 |
+
+录制前先跑一次预演，它会打印 1:35 镜头要用的 `check` 命令（含刚生成的 package 路径）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File demo\prepare_recording.ps1 -Project "<工程.eprj3 的路径>"
+```
 
 ```powershell
 # 完整演示（离线，不打开 EDA）

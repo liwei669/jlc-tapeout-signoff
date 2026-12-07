@@ -2,6 +2,8 @@
 
 目标：在 5 分钟内让评委看到“真实输入、真实判断、真实输出、异常处理、局限性”五件事，不靠 PPT 讲概念。
 
+现场照着念的版本见 [录屏提词卡](record-card.md)；录前预跑用 `powershell -ExecutionPolicy Bypass -File demo\prepare_recording.ps1`（传 `-Project` 会顺手真实导出并打印录制要用的命令）。
+
 ## 录制前准备
 
 1. 机器上装好嘉立创 EDA 专业版，确认 `C:\Program Files\lceda-pro\lceda-pro.exe` 存在；或在终端先 `set LCEDA_CLI=<实际路径>`。

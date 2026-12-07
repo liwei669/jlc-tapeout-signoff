@@ -261,7 +261,7 @@ S3 的物理反推：
 | 从制造文件反推物理连通性，检出开路与短路 | 桥连、孔偏移、漏孔等注入缺陷全部命中 | `short_bridge` 4/4、`drill_shift` 4/4、`drill_delete` 1/1、`pad_missing` 4/4 | 已达成 |
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 36/36，召回 100%，11 种类型分类型均 100% | 已达成 |
 | 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与出图 | 1.30 到 1.39s；核心签核 194 到 245ms | 已达成 |
-| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 121 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
+| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 123 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出与判定 | 三块真实板均完成导出与判定：1 块 PASS、2 块 PASS_WITH_WARNINGS（其中 1 块 artwork 结论被门控降级） | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
@@ -421,6 +421,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | 原理图网表 | `sch_Netlist.getNetlist()` 的 nets 是空的 | 用 `sch_ManufactureData.getNetlistFile(name, 'PADS')` 导 PADS 网表 |
 | 叠层单位 | 叠层数值看起来像毫米，其实是 mil | 读 `unit` 字段，统一按 mil 乘 0.0254 换算 |
 | `--timeout` 到期 | 超时不会中断 JS | 重试前先探活会话，再决定重开还是继续 |
+| 单实例锁被残留进程占住 | 上一次导出留下的无窗口 `lceda-pro` 进程会让下一次 `open`/`invoke` 空转到 `REQUEST_TIMEOUT`，看起来像"工程太大" | 导出收尾按 PID 差集结束本次拉起的进程；仍失败时错误信息直接给出残留进程数与关闭命令 |
 
 ## 12. 与比赛要求对应
 
@@ -428,13 +429,13 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | --- | --- |
 | 独立公开仓库 | 本仓库只包含投板签核工具（`signoff/`、`signoff_mcp.py`、测试、文档、`demo/`），不携带其它产品代码 |
 | 提交记录 | 按里程碑分批提交：导出链路、artwork 反推、拓扑比对、缺陷注入基准、文档与演示脚本；每一步都能用命令复现 |
-| ≥3 个可运行用例 | 121 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
+| ≥3 个可运行用例 | 123 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
 | 真实 I/O | 三块真实嘉立创EDA 工程导出并判定（结果见第 5 节），内置 CH224K 真实制造包快照供离线复现 |
 | 异常处理 | 制造包缺文件 → `SIGNOFF_CRASH`（blocker）+ 退出码 2，报告仍生成；工程路径不存在 → 退出码 1，与「板子不合格」区分 |
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |
 | 话题标签 | `#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛` |
 
-配套文档：[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)。
+配套文档：[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)、[录屏提词卡](docs/record-card.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)。
 
 ## 13. 许可
 
