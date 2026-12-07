@@ -264,6 +264,7 @@ S3 的物理反推：
 | 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 121 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出与判定 | 三块真实板均完成导出与判定：1 块 PASS、2 块 PASS_WITH_WARNINGS（其中 1 块 artwork 结论被门控降级） | 已达成 |
+| 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
 | 演示视频 | 录屏展示真实 I/O、异常处理与局限性 | 分镜与演示脚本已就绪（`docs/demo-script.md`、`demo/run_demo.ps1`），尚未录制 | 未达成 |
 
 ## 7. 已知限制

@@ -259,6 +259,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 121 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real boards exported and judged: 1 PASS, 2 PASS_WITH_WARNINGS (1 with the artwork verdict gated) | Met |
+| Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
 | Demo video | Screen recording showing real I/O, error handling and limitations | Storyboard and demo scripts ready (`docs/demo-script.md`, `demo/run_demo.ps1`); not recorded yet | Not met |
 
 ## 7. Known limitations
