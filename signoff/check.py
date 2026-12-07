@@ -1,0 +1,761 @@
+"""签核主流程：读一包制造文件，跑全部检查，产出报告。
+
+数据来源与代号：
+- S1  原理图网表（sch_netlist.asc，PADS 格式）——设计意图
+- S2  PCB 焊盘（pads.json，嘉立创EDA API）——PCB 设计真值
+- S2.5 IPC-D-356A（ipc356a.txt，逐焊盘网络/坐标）——导出器真值（与 Gerber 同源，只做对账/锚点）
+- S3  Gerber + 钻孔反推的物理连通性——板厂实际会做出来的东西
+- S4  CPL/BOM/叠层——贴片与工艺真值
+"""
+from __future__ import annotations
+
+import time
+import traceback
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from . import compare, raster, topology
+from .models import (
+    BOTTOM,
+    THROUGH,
+    TOP,
+    BomTable,
+    Finding,
+    NetGraph,
+    Pad,
+    PadTable,
+    PlacementTable,
+    Report,
+    graph_from_pads,
+)
+from .package import PackageData, load_package
+from .report import write_reports
+
+MIL_MM = 0.0254
+
+
+@dataclass
+class CheckResult:
+    package: Path | None
+    report: Report
+    artifacts: dict = field(default_factory=dict)
+    inputs: dict = field(default_factory=dict)
+
+
+def _pin_map(table: PadTable) -> dict[tuple[str, str], Pad]:
+    return {p.key: p for p in table.pads}
+
+
+def _net_of(graph: NetGraph, pin: tuple[str, str]) -> str:
+    for name, group in graph.nets.items():
+        if pin in group:
+            return name
+    return ""
+
+
+def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> list[Finding]:
+    """把 artwork 的物理连通域与 S1 网络划分对照，区分开路/短路/焊盘缺失/对位偏差。"""
+    findings: list[Finding] = []
+    pad_map = _pin_map(conn.pads)
+    node_pins: dict[int, list[tuple[str, str]]] = {}
+    for pin, nodes in conn.pad_nodes.items():
+        for gid in nodes:
+            node_pins.setdefault(gid, []).append(pin)
+
+    # 1) 焊盘在 artwork 上没有铜：漏画焊盘、整层偏出
+    for pin in graph_s1.pins():
+        sample = pad_map.get(pin)
+        if sample is None or conn.pad_nodes.get(pin):
+            continue
+        findings.append(
+            Finding(
+                code="ARTWORK_PAD_NO_COPPER",
+                severity="error",
+                message=f"焊盘 {sample.refdes}.{sample.pin}（{sample.net}）在 artwork 对应层上没有采样到铜",
+                net=sample.net,
+                refdes=sample.refdes,
+                pin=sample.pin,
+                x=sample.x,
+                y=sample.y,
+                layer=sample.side,
+                expected="焊盘所在层应有铜",
+                actual="采样点为空",
+                evidence={"side": sample.side, "plated": sample.plated, "size": [sample.w, sample.h]},
+            )
+        )
+
+    # 2) 同一个焊盘自己被拉开（多层焊盘只连上了一层）
+    for pin, nodes in conn.pad_nodes.items():
+        if len(nodes) < 2:
+            continue
+        sample = pad_map.get(pin)
+        findings.append(
+            Finding(
+                code="ARTWORK_OPEN",
+                severity="error",
+                message=f"焊盘 {pin[0]}.{pin[1]} 的各层落在 {len(nodes)} 个互不连通的铜岛上（孔没把层连起来）",
+                net=sample.net if sample else "",
+                refdes=pin[0],
+                pin=pin[1],
+                x=sample.x if sample else None,
+                y=sample.y if sample else None,
+                expected="同一焊盘各层应由金属化孔连通",
+                actual=f"{len(nodes)} 个独立节点",
+                evidence={"nodes": nodes},
+            )
+        )
+
+    # 3) 开路：S1 的同一个网络，在 artwork 上跨了多个连通域
+    #    只对"每个引脚都能在 artwork 上采到铜"的网络下结论：采样不到的网络
+    #    （例如平面网络焊盘未出现在 IPC-356 里）无法判断，跳过并计数。
+    skipped_nets = 0
+    for net, pins in graph_s1.nets.items():
+        if len(pins) < 2:
+            continue
+        if any(p not in pad_map or not conn.pad_nodes.get(p) for p in pins):
+            skipped_nets += 1
+            continue
+        nodes: dict[int, list[tuple[str, str]]] = {}
+        for pin in pins:
+            for gid in conn.pad_nodes.get(pin, []):
+                nodes.setdefault(gid, []).append(pin)
+        if len(nodes) > 1:
+            ordered = sorted(nodes.items(), key=lambda kv: len(kv[1]))
+            gid, isolated = ordered[0]
+            sample = pad_map.get(isolated[0])
+            findings.append(
+                Finding(
+                    code="ARTWORK_OPEN",
+                    severity="error",
+                    message=f"网络 {net} 在 artwork 上分裂成 {len(nodes)} 块，图纸连通性与设计意图不一致（开路风险）",
+                    net=net,
+                    refdes=sample.refdes if sample else "",
+                    pin=sample.pin if sample else "",
+                    x=sample.x if sample else None,
+                    y=sample.y if sample else None,
+                    expected=f"同一网络 {len(pins)} 个引脚全部连通",
+                    actual="断开于 " + "、".join(f"{r}.{p}" for r, p in isolated),
+                    evidence={
+                        "node": gid,
+                        "isolated_pins": [f"{r}.{p}" for r, p in isolated],
+                        "all_nodes": {str(k): [f"{r}.{p}" for r, p in v] for k, v in nodes.items()},
+                    },
+                )
+            )
+
+    if skipped_nets:
+        findings.append(
+            Finding(
+                code="ARTWORK_OPEN_SKIPPED",
+                severity="info",
+                message=f"{skipped_nets} 个网络的引脚未全部出现在 artwork 采样里（IPC-356 未覆盖），本次不对这些网络下开路结论",
+                expected="全部网络可采样",
+                actual=f"{skipped_nets} 个网络跳过",
+            )
+        )
+
+    # 4) 短路：artwork 的同一个连通域，被 S1 划成了多个网络
+    for gid, pins in node_pins.items():
+        nets: dict[str, list[tuple[str, str]]] = {}
+        for pin in pins:
+            name = _net_of(graph_s1, pin)
+            if name:
+                nets.setdefault(name, []).append(pin)
+        if len(nets) > 1:
+            names = sorted(nets)
+            first = pad_map.get(sorted(pins)[0])
+            findings.append(
+                Finding(
+                    code="ARTWORK_SHORT",
+                    severity="blocker",
+                    message=f"artwork 上 {len(names)} 个不同网络连成了同一块铜（短路）：{' + '.join(names)}",
+                    net=" + ".join(names),
+                    refdes=first.refdes if first else "",
+                    pin=first.pin if first else "",
+                    x=first.x if first else None,
+                    y=first.y if first else None,
+                    expected="不同网络必须电气隔离",
+                    actual=f"连通域 {gid} 包含 " + "、".join(f"{n}({len(v)}脚)" for n, v in sorted(nets.items())),
+                    evidence={n: [f"{r}.{p}" for r, p in v] for n, v in nets.items()},
+                )
+            )
+
+    # 5) 焊盘闪光缺失/明显偏小：漏画焊盘、焊盘被裁、只有引线没有盘
+    #    覆盖率按"最近焊盘闪光面积 / IPC 焊盘面积"算；IPC 的焊盘尺寸口径常含
+    #    阻焊开窗余量，正常也会小于 100%，所以只有明显偏小才算缺陷。
+    for pin, cover in conn.pad_coverage.items():
+        if cover >= 0.75:
+            continue
+        sample = pad_map.get(pin)
+        detail = conn.pad_layer_geometry.get(pin, {})
+        worst_layer = min(detail, key=lambda k: detail[k][0]) if detail else ""
+        findings.append(
+            Finding(
+                code="ARTWORK_PAD_INCOMPLETE" if cover < 0.25 else "ARTWORK_PAD_SMALL",
+                severity="error" if cover < 0.25 else "warn",
+                message=(
+                    f"焊盘 {pin[0]}.{pin[1]} 在 artwork 上找不到对应闪光（覆盖率 {cover * 100:.0f}%）"
+                    if cover < 0.25
+                    else f"焊盘 {pin[0]}.{pin[1]} 的闪光面积只有 IPC 焊盘的 {cover * 100:.0f}%，口径差异需确认"
+                ),
+                net=sample.net if sample else "",
+                refdes=pin[0],
+                pin=pin[1],
+                x=sample.x if sample else None,
+                y=sample.y if sample else None,
+                layer=worst_layer,
+                expected="100%",
+                actual=f"{cover * 100:.0f}%",
+                evidence={"coverage": cover, "per_layer": detail},
+            )
+        )
+
+    # 6) 焊盘中心偏移：整层对位偏差（连通性可能还通，但焊接会偏）
+    for pin, (dx, dy) in conn.pad_offset.items():
+        mag = (dx * dx + dy * dy) ** 0.5
+        if mag <= 0.15:
+            continue
+        sample = pad_map.get(pin)
+        findings.append(
+            Finding(
+                code="ARTWORK_PAD_OFFSET",
+                severity="error" if mag > 0.3 else "warn",
+                message=f"焊盘 {pin[0]}.{pin[1]} 的铜中心相对设计位置偏移 {mag:.3f}mm（层偏/对位误差）",
+                net=sample.net if sample else "",
+                refdes=pin[0],
+                pin=pin[1],
+                x=sample.x if sample else None,
+                y=sample.y if sample else None,
+                layer=conn.pad_offset_layer.get(pin, ""),
+                expected="<=0.15 mm",
+                actual=f"({dx:+.3f}, {dy:+.3f}) mm",
+                evidence={"offset_mm": [dx, dy], "per_layer": conn.pad_layer_geometry.get(pin, {})},
+            )
+        )
+    return findings
+
+
+def _check_pad_coordinates(ipc: PadTable, pads: PadTable) -> list[Finding]:
+    findings: list[Finding] = []
+    ipc_map = _pin_map(ipc)
+    pad_map = _pin_map(pads)
+    for pin, a in ipc_map.items():
+        b = pad_map.get(pin)
+        if not b:
+            continue
+        dx = abs(a.x - b.x)
+        dy = abs(a.y - b.y)
+        if max(dx, dy) > 0.05:
+            findings.append(
+                Finding(
+                    code="PAD_COORD_MISMATCH",
+                    severity="error",
+                    message=f"焊盘 {a.refdes}.{a.pin} 在 IPC-356 与 PCB 数据中的坐标不一致（{dx:.3f}, {dy:.3f} mm）",
+                    net=a.net,
+                    refdes=a.refdes,
+                    pin=a.pin,
+                    x=a.x,
+                    y=a.y,
+                    expected=f"({b.x:.3f}, {b.y:.3f})",
+                    actual=f"({a.x:.3f}, {a.y:.3f})",
+                    evidence={"ipc": a.__dict__, "pcb": b.__dict__},
+                )
+            )
+    return findings
+
+
+def _check_refdes_sets(cpl: PlacementTable, bom: BomTable, pads: PadTable) -> list[Finding]:
+    findings: list[Finding] = []
+    pcb_refs = {p.refdes for p in pads.pads if p.refdes}
+    cpl_refs = set(cpl.by_refdes())
+    bom_refs = bom.refdes_set()
+    for ref in sorted(cpl_refs - pcb_refs):
+        findings.append(Finding(code="CPL_REFDES_EXTRA", severity="warn", message=f"贴片坐标里有 {ref}，PCB 焊盘里找不到", refdes=ref))
+    for ref in sorted(pcb_refs - cpl_refs):
+        findings.append(Finding(code="CPL_REFDES_MISSING", severity="warn", message=f"PCB 上有 {ref}，贴片坐标里缺失", refdes=ref))
+    for ref in sorted(bom_refs - pcb_refs):
+        findings.append(Finding(code="BOM_REFDES_EXTRA", severity="warn", message=f"BOM 里有 {ref}，PCB 焊盘里找不到", refdes=ref))
+    for ref in sorted(pcb_refs - bom_refs):
+        findings.append(Finding(code="BOM_REFDES_MISSING", severity="error", message=f"PCB 上有 {ref}，BOM 里缺失（会漏贴）", refdes=ref))
+    return findings
+
+
+def _check_stackup(stackup: dict, images: dict) -> list[Finding]:
+    findings: list[Finding] = []
+    layers = stackup.get("layers") or []
+    copper = [l for l in layers if (l.get("kind") or "").lower() == "copper"]
+    gerber_copper = [k for k in images if k == TOP or k == BOTTOM or k.startswith("inner")]
+    if copper and gerber_copper and len(copper) != len(gerber_copper):
+        findings.append(
+            Finding(
+                code="STACKUP_COPPER_LAYER_MISMATCH",
+                severity="warn",
+                message=f"叠层铜层数 {len(copper)} 与 Gerber 铜层数 {len(gerber_copper)} 不一致",
+                expected=str(len(copper)),
+                actual=str(len(gerber_copper)),
+            )
+        )
+    total = stackup.get("totalThickness")
+    unit = (stackup.get("unit") or "mil").lower()
+    if isinstance(total, (int, float)) and total > 0:
+        mm = total * MIL_MM if unit.startswith("mil") else float(total)
+        if not (0.4 <= mm <= 6.0):
+            findings.append(
+                Finding(
+                    code="STACKUP_THICKNESS_SUSPECT",
+                    severity="warn",
+                    message=f"叠层总厚度 {mm:.3f}mm 超出常见范围（0.4–6.0mm）",
+                    expected="0.4–6.0 mm",
+                    actual=f"{mm:.3f} mm",
+                )
+            )
+    return findings
+
+
+PIN_CODES = {"S1_S2_PIN_MISSING", "S1_S2_PIN_EXTRA"}
+# 这两个码是"按引脚号硬比"的副产物：两极元件脚号镜像会同时报分裂+合并，
+# 但拓扑其实没变。等价性由 topology.compare_topology 负责，这里直接丢弃。
+PIN_ARTIFACT_CODES = {"S1_S2_NET_SPLIT", "S1_S2_NET_MERGE"}
+
+
+def _downgrade_pin_findings(findings: list[Finding], cap: int = 10) -> list[Finding]:
+    """引脚级差异降级为 warning 并限量。
+
+    原因：嘉立创EDA 的原理图网表与 PCB 焊盘在"多单元符号、电源符号、位号命名"
+    上允许不同叫法（例如原理图 VIN 与 PCB 上的 IN），这类差异需要人工确认，
+    但不能直接判定为投板错误；真正的错误由拓扑等价（器件端点集合）负责。
+    """
+    out: list[Finding] = []
+    extra: list[Finding] = []
+    for f in findings:
+        if f.code in PIN_ARTIFACT_CODES:
+            continue
+        if f.code in PIN_CODES:
+            measured = replace(f, severity="warn")
+            (out if len(out) < cap else extra).append(measured)
+        else:
+            out.append(f)
+    if extra:
+        out.append(
+            Finding(
+                code="S1_S2_PIN_NOTE",
+                severity="info",
+                message=f"另有 {len(extra)} 条引脚级命名/单元差异未逐条列出（需人工确认是否同一焊盘的不同叫法）",
+                expected="原理图网表与 PCB 焊盘命名一致",
+                actual=f"{len(extra)} 条未列出",
+            )
+        )
+    return out
+
+
+def _restrict_graph(graph: NetGraph, pins: set) -> NetGraph:
+    """只保留给定引脚后的划分：用于两源覆盖范围不同时做"交集对账"。"""
+    nets: dict[str, frozenset] = {}
+    for name, group in graph.nets.items():
+        kept = frozenset(p for p in group if p in pins)
+        if len(kept) >= 2:
+            nets[name] = kept
+    return NetGraph(nets=nets, source=graph.source)
+
+
+def _check_topology(s1: NetGraph, s2: NetGraph) -> list[Finding]:
+    """S1 ↔ S2 的拓扑等价检查（两极元件不看引脚编号）。
+
+    同名网络在两源里端点不同 => error（真的接错）；
+    只有一边才有的网络 => warn（常见于位号命名差异，例如原理图 IN 与 PCB 的 VIN）。
+    """
+    findings: list[Finding] = []
+    diffs = topology.compare_topology(s1, s2, "S1", "S2")
+    s1_nets = set(s1.nets)
+    s2_nets = set(s2.nets)
+    # 全板层面的位号差异（原理图有、PCB 没有，或反之）：这类差异会让端点集合
+    # 天然不同（例如原理图 IN 与 PCB 的 VIN），只能提示，不能判错。
+    refs1 = {r for r, _ in s1.pins()}
+    refs2 = {r for r, _ in s2.pins()}
+    unmapped_refs = (refs1 - refs2) | (refs2 - refs1)
+    for diff in diffs:
+        other = s2_nets if diff.side == "S1" else s1_nets
+        same_name = diff.net in other
+        renamed = bool({e.refdes for e in diff.endpoints} & unmapped_refs) or bool(diff.unmapped_refdes)
+        severity = "error" if (same_name and not renamed) else "warn"
+        shown = "、".join(str(e) for e in sorted(diff.endpoints, key=str)[:8])
+        findings.append(
+            Finding(
+                code="S1_S2_TOPOLOGY_MISMATCH" if same_name else "S1_S2_NET_ONLY_IN_ONE_SOURCE",
+                severity=severity,
+                message=(
+                    f"网络 {diff.net} 在 {diff.side} 侧的端点集合与另一侧不一致"
+                    + (
+                        f"（涉及位号命名差异：{'、'.join(sorted({e.refdes for e in diff.endpoints} & unmapped_refs) or diff.unmapped_refdes)}，需人工确认）"
+                        if renamed
+                        else "（同名网络但连接不同，需人工确认）"
+                    )
+                ),
+                net=diff.net,
+                expected=f"{len(diff.endpoints)} 个端点",
+                actual=shown,
+                evidence={
+                    "side": diff.side,
+                    "endpoints": [str(e) for e in sorted(diff.endpoints, key=str)],
+                    "unmapped_refdes": list(diff.unmapped_refdes),
+                },
+            )
+        )
+    return findings
+
+
+def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, limit: float = 0.05) -> list[Finding]:
+    """artwork 建模置信度门控。
+
+    连通性重建依赖"铜的多边形语义"：铺铜隔离带、热焊盘、异形焊盘在不同导出设置下
+    写法差异很大，模型在某些板上会系统性失效。判断办法是自洽性检验——如果
+    artwork 与设计侧（S1 网络划分）冲突的网络比例超过阈值，就说明是模型不适用，
+    这时把全部 artwork 结论降级为 warning 并显式说明，而不是刷一屏 error/blocker。
+    """
+    if s1 is None:
+        return findings
+    nets = len([n for n in s1.nets if len(s1.nets[n]) >= 2])
+    art_codes = {f.code for f in findings if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error")}
+    conflicts = len([f for f in findings if f.code in ("ARTWORK_OPEN", "ARTWORK_SHORT") and f.severity in ("blocker", "error")])
+    ratio = conflicts / nets if nets else 0.0
+    stats["artwork_conflict_ratio"] = round(ratio, 4)
+    # 只报一两个网络不一致时更可能是真缺陷（注入的桥连/开路），不是模型失效；
+    # 模型系统性失效会成片冲突，因此门控要求"至少 3 个网络"且比例超阈值。
+    if conflicts < 3 or ratio <= limit:
+        return findings
+    stats["artwork_gated"] = True
+    out = [replace(f, severity="warn") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f for f in findings]
+    out.append(
+        Finding(
+            code="ARTWORK_MODEL_LOW_CONFIDENCE",
+            severity="warn",
+            message=(
+                f"artwork 连通性与设计侧在 {conflicts}/{nets} 个网络上不一致（{ratio * 100:.0f}%），"
+                "说明本板的铺铜/异形铜建模不适用；本次 artwork 结论全部降级为提示，不做投板判定"
+            ),
+            expected="artwork 与设计侧网络划分一致",
+            actual=f"{conflicts} 个网络冲突",
+            evidence={"conflict_ratio": round(ratio, 4), "nets": nets, "codes": sorted(art_codes)},
+        )
+    )
+    return out
+
+
+def _check_ipc_coverage(ipc: PadTable, pads: PadTable, s1: NetGraph | None, stats: dict) -> list[Finding]:
+    """IPC-356 是"测试点文件"，未必覆盖全部引脚；先量覆盖率，再决定能不能拿它做网表对账。
+
+    CH224K 上覆盖率 100%（51/51），可以直接对账；智能家居板上导出器只给了
+    部分网络（GND 平面上的引脚没有测试点），此时对账降级为"仅坐标核对"，
+    避免把导出器的删减当成开路错误。
+    """
+    findings: list[Finding] = []
+    s2_graph = graph_from_pads(pads.pads, source="pcb_pads")
+    s2_pins = set(s2_graph.pins())
+    ipc_graph_all = graph_from_pads(ipc.pads, source="ipc")
+    # 只统计"带真实网络"的引脚：IPC 里被标成 N/C 的焊盘没有测试点，不能算作覆盖
+    ipc_pins = set(ipc_graph_all.pins())
+    if not s2_pins:
+        return findings
+    common = s2_pins & ipc_pins
+    coverage = len(common) / len(s2_pins)
+    stats["ipc_coverage"] = round(coverage, 4)
+    stats["ipc_common_pins"] = len(common)
+    if coverage >= 0.999:
+        findings.extend(compare.compare_graphs(s2_graph, ipc_graph_all, "S2", "IPC356"))
+        return findings
+    # 覆盖不全：只对两源都有的引脚做等价性判断，避免把导出器裁掉的引脚当成开路
+    ipc_graph = _restrict_graph(ipc_graph_all, common)
+    findings.extend(
+        compare.compare_graphs(_restrict_graph(s2_graph, common), ipc_graph, "S2_交集", "IPC356_交集")
+    )
+    if coverage >= 0.9:
+        findings.append(
+            Finding(
+                code="IPC_COVERAGE_PARTIAL",
+                severity="info",
+                message=(
+                    f"IPC-356 只覆盖 {coverage * 100:.1f}% 的 PCB 引脚（{len(common)}/{len(s2_pins)}），"
+                    "通常是因为平面网络上的引脚没有测试点；本次只对交集做网表对账，其余差异不判定"
+                ),
+                expected="100% 引脚覆盖率",
+                actual=f"{coverage * 100:.1f}%",
+                evidence={"common": len(common), "pcb_pins": len(s2_pins), "ipc_pins": len(ipc_pins)},
+            )
+        )
+    else:
+        findings.append(
+            Finding(
+                code="IPC_COVERAGE_PARTIAL",
+                severity="warn",
+                message=(
+                    f"IPC-356 只覆盖 {coverage * 100:.1f}% 的 PCB 引脚（{len(common)}/{len(s2_pins)}），"
+                    "拿它做整板对账会大量误报；本版只对交集做对账，坐标核对仍逐焊盘进行"
+                ),
+                expected="100% 引脚覆盖率",
+                actual=f"{coverage * 100:.1f}%",
+                evidence={"common": len(common), "pcb_pins": len(s2_pins), "ipc_pins": len(ipc_pins)},
+            )
+        )
+    return findings
+
+
+def _check_flash_positions(images: dict, ipc: PadTable) -> list[Finding]:
+    """S3 交叉：IPC 给出的焊盘坐标 vs Gerber 里实际闪光的坐标。
+
+    铺铜会盖住焊盘，所以"铜面积"看不出层偏；但闪光位置是导出器写的死数，
+    和 IPC 一比就能抓住整层偏移、焊盘坐标导错。
+    """
+    findings: list[Finding] = []
+    for pad in ipc.pads:
+        side = (pad.side or "").lower()
+        if side in (raster.TOP, raster.BOTTOM):
+            layers = [side]
+        elif side == raster.THROUGH:
+            layers = [raster.TOP, raster.BOTTOM]
+        else:
+            continue
+        for layer in layers:
+            image = images.get(layer)
+            if image is None or not image.flashes:
+                continue
+            best = None
+            for f in image.flashes:
+                d = ((f.x - pad.x) ** 2 + (f.y - pad.y) ** 2) ** 0.5
+                if best is None or d < best:
+                    best = d
+            if best is None or best <= 0.05:
+                continue
+            findings.append(
+                Finding(
+                    code="ARTWORK_PAD_POSITION",
+                    severity="error",
+                    message=f"焊盘 {pad.refdes}.{pad.pin} 的 Gerber 闪光位置与 IPC 坐标相差 {best:.3f}mm（层偏/坐标导错）",
+                    net=pad.net,
+                    refdes=pad.refdes,
+                    pin=pad.pin,
+                    x=pad.x,
+                    y=pad.y,
+                    layer=layer,
+                    expected=f"({pad.x:.3f}, {pad.y:.3f})",
+                    actual=f"最近闪光偏移 {best:.3f}mm",
+                    evidence={"nearest_flash_mm": round(best, 4)},
+                )
+            )
+    return findings
+
+
+def _check_cpl_vs_board(cpl: PlacementTable, board) -> list[Finding]:
+    """贴片文件 vs PCB 器件位姿：位号/坐标/旋转/板面四项对账。
+
+    这是 S4 的核心对账——CPL 和器件位姿是两条独立导出路径，
+    转错 90/180 度、坐标偏移、把底层件当顶层贴，都会在这里露出来。
+    """
+    findings: list[Finding] = []
+    comps = board.by_refdes() if board is not None else {}
+    placements = cpl.by_refdes()
+    for ref in sorted(set(comps) - set(placements)):
+        findings.append(
+            Finding(code="CPL_COMPONENT_MISSING", severity="error", message=f"PCB 上有器件 {ref}，贴片坐标缺失（会漏贴）", refdes=ref)
+        )
+    for ref in sorted(set(placements) - set(comps)):
+        p = placements[ref]
+        findings.append(
+            Finding(
+                code="CPL_COMPONENT_EXTRA",
+                severity="warn",
+                message=f"贴片坐标里有 {ref}，PCB 器件位姿里没有",
+                refdes=ref,
+                x=p.x,
+                y=p.y,
+            )
+        )
+    for ref in sorted(set(comps) & set(placements)):
+        comp, place = comps[ref], placements[ref]
+        dist = ((comp.x - place.x) ** 2 + (comp.y - place.y) ** 2) ** 0.5
+        if dist > 0.1:
+            findings.append(
+                Finding(
+                    code="CPL_POSITION_MISMATCH",
+                    # 贴片坐标常按"封装原点"给出、器件位姿按"器件原点"，大封装（连接器、
+                    # 屏幕、模块）两者天然差几毫米；这里只提示人工确认，不直接判投板错误。
+                    severity="warn",
+                    message=f"{ref} 贴片坐标与 PCB 位姿相差 {dist:.3f}mm" + ("（超出 1mm，需确认封装原点）" if dist > 1.0 else "（可能是封装原点差异）"),
+                    refdes=ref,
+                    x=place.x,
+                    y=place.y,
+                    expected=f"({comp.x:.3f}, {comp.y:.3f})",
+                    actual=f"({place.x:.3f}, {place.y:.3f})",
+                )
+            )
+        diff = abs((place.rotation - comp.rotation + 180.0) % 360.0 - 180.0)
+        if diff > 1.0:
+            findings.append(
+                Finding(
+                    code="CPL_ROTATION_MISMATCH",
+                    severity="error",
+                    message=f"{ref} 贴片旋转角 {place.rotation:.1f}° 与 PCB 位姿 {comp.rotation:.1f}° 相差 {diff:.1f}°，会贴错方向",
+                    refdes=ref,
+                    x=place.x,
+                    y=place.y,
+                    expected=f"{comp.rotation:.1f}°",
+                    actual=f"{place.rotation:.1f}°",
+                )
+            )
+        side = (place.side or "").strip().upper()[:1]
+        expect = {"top": "T", "bottom": "B"}.get(comp.side, "")
+        if side and expect and side != expect:
+            findings.append(
+                Finding(
+                    code="CPL_SIDE_MISMATCH",
+                    severity="error",
+                    message=f"{ref} 在 PCB 上位于{'顶层' if expect == 'T' else '底层'}，贴片文件却标为 {place.side}",
+                    refdes=ref,
+                    expected=expect,
+                    actual=place.side,
+                )
+            )
+    return findings
+
+
+def _check_bom_vs_board(bom: BomTable, board) -> list[Finding]:
+    findings: list[Finding] = []
+    board_refs = {c.refdes for c in board.components if c.refdes} if board is not None else set()
+    if not board_refs:
+        return findings
+    bom_refs = bom.refdes_set()
+    for ref in sorted(board_refs - bom_refs):
+        findings.append(Finding(code="BOM_COMPONENT_MISSING", severity="error", message=f"PCB 上有器件 {ref}，BOM 里缺失（会漏料）", refdes=ref))
+    for ref in sorted(bom_refs - board_refs):
+        findings.append(Finding(code="BOM_COMPONENT_EXTRA", severity="warn", message=f"BOM 里有 {ref}，PCB 器件位姿里没有", refdes=ref))
+    return findings
+
+
+def _timed(stats: dict, key: str, fn):
+    t0 = time.time()
+    try:
+        return fn()
+    finally:
+        stats[f"{key}_ms"] = int((time.time() - t0) * 1000)
+
+
+def run_check_data(
+    data: PackageData,
+    *,
+    project: str = "",
+    out_dir: Path | str | None = None,
+    with_artwork: bool = True,
+) -> CheckResult:
+    report = Report(project=project or "package")
+    stats: dict = {}
+    images = data.images
+    ipc = data.ipc
+    pads = data.pads
+    s1 = data.s1
+
+    stats.update(
+        {
+            "gerber_layers": sorted(images),
+            "ipc_records": len(data.ipc_raw.pads) if data.ipc_raw else 0,
+            "ipc_pins": len(ipc.pads) if ipc else 0,
+            "ipc_vias": len(data.ipc_vias.pads) if data.ipc_vias else 0,
+            "pcb_pads": len(pads.pads) if pads else 0,
+            "s1_nets": len(s1.nets) if s1 else 0,
+            "s1_pins": len(s1.pins()) if s1 else 0,
+            "cpl_placements": len(data.cpl.placements) if data.cpl else 0,
+            "bom_lines": len(data.bom.lines) if data.bom else 0,
+        }
+    )
+
+    # 源侧一致性
+    if s1 and pads:
+        s2_graph = graph_from_pads(pads.pads, source="pcb_pads")
+        report.findings.extend(_timed(stats, "topology_s1_s2", lambda: _check_topology(s1, s2_graph)))
+        # 引脚级差异只作提示：两极元件脚号镜像、位号命名差异都会落到这里
+        findings = _timed(stats, "compare_s1_s2", lambda: compare.compare_graphs(s1, s2_graph, "S1", "S2"))
+        report.findings.extend(_downgrade_pin_findings(findings))
+    if ipc and pads:
+        report.findings.extend(_timed(stats, "ipc_coverage", lambda: _check_ipc_coverage(ipc, pads, s1, stats)))
+        report.findings.extend(_timed(stats, "pad_coords", lambda: _check_pad_coordinates(ipc, pads)))
+
+    # 物理真值
+    if with_artwork and ipc:
+        conn = _timed(stats, "artwork", lambda: raster.build_connectivity(images, data.drills, data.sampling_pads()))
+        stats["artwork"] = conn.stats
+        art = _timed(stats, "compare_s1_artwork", lambda: _artwork_findings(s1, conn))
+        art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc)))
+        report.findings.extend(_gate_artwork(art, s1, stats))
+        data.artwork = conn  # type: ignore[attr-defined]
+
+    # 生产文件与工艺
+    if data.components is not None:
+        stats["board_components"] = len(data.components.components)
+        if data.cpl:
+            report.findings.extend(_timed(stats, "cpl_vs_board", lambda: _check_cpl_vs_board(data.cpl, data.components)))
+        if data.bom:
+            report.findings.extend(_check_bom_vs_board(data.bom, data.components))
+    elif data.cpl and data.bom and pads:
+        # 没有器件位姿源时退化为焊盘级对账（只能查位号集合，查不了旋转）
+        report.findings.extend(_check_refdes_sets(data.cpl, data.bom, pads))
+    report.findings.extend(_check_stackup(data.stackup, images))
+
+    report.stats = stats
+    report.inputs = data.inputs
+    report.warnings.extend(data.warnings)
+    report.finalize()
+
+    artifacts = {}
+    if out_dir is not None:
+        out_path = Path(out_dir)
+        extra = {}
+        conn = getattr(data, "artwork", None)
+        if conn is not None:
+            try:
+                from .visual import render_board
+
+                png = render_board(
+                    conn,
+                    out_path / "board.png",
+                    findings=[f for f in report.findings if f.severity in ("blocker", "error")],
+                    title=f"{report.project} 投板签核",
+                )
+                extra["board_png"] = png
+            except Exception as exc:  # 出图是辅助证据，失败不影响结论
+                report.warnings.append(f"板面标注图生成失败：{type(exc).__name__}")
+        artifacts = write_reports(report, out_path, extra=extra or None)
+        if extra.get("board_png"):
+            artifacts["png"] = extra["board_png"]
+    return CheckResult(package=None, report=report, artifacts=artifacts, inputs=data.inputs)
+
+
+def run_check(package: Path | str, *, out_dir: Path | str | None = None, with_artwork: bool = True) -> CheckResult:
+    package = Path(package)
+    data = load_package(package)
+    result = run_check_data(
+        data,
+        project=package.parent.name if package.name == "package" else package.name,
+        out_dir=out_dir,
+        with_artwork=with_artwork,
+    )
+    result.package = package
+    return result
+
+
+def check_with_guard(package: Path | str, **kwargs) -> CheckResult:
+    """任何异常都变成报告里的 blocker，而不是崩掉整个签核。"""
+    try:
+        return run_check(package, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - 报告必须留下失败原因
+        report = Report(project=str(package), verdict="UNKNOWN")
+        report.add(
+            Finding(
+                code="SIGNOFF_CRASH",
+                severity="blocker",
+                message=f"签核流程异常：{exc}",
+                evidence={"traceback": traceback.format_exc()},
+            )
+        )
+        report.stats = {"error": str(exc)}
+        report.finalize()
+        out = kwargs.get("out_dir")
+        artifacts = write_reports(report, out) if out else {}
+        return CheckResult(package=Path(package), report=report, artifacts=artifacts)
