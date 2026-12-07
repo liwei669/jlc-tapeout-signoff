@@ -175,6 +175,39 @@ def render_finding_crops(
         array[t_mask & b_mask] = (140, 60, 160)
         img = Image.fromarray(array).resize((w_sub * zoom, h_sub * zoom), Image.NEAREST)
         draw = ImageDraw.Draw(img)
+
+        # 焊盘点位标记：同网络=绿、异网络=橙、网络未知=灰；近距离的再标位号.引脚。
+        # 注意这里只画中心标记，不画 IPC 焊盘尺寸——IPC-356 的测试点焊盘常被放大，
+        # 按它画框会把 0.3mm 的 QFN 脚画成 1.5mm 宽，反而误导。
+        near_font, _ = _font(12)
+        pad_labels: list[tuple[float, float, str]] = []
+        ref_tokens = {
+            token.strip()
+            for token in (finding.net or "").replace("+", ",").replace("/", ",").split(",")
+            if token.strip()
+        }
+        for pad in conn.pads.pads:
+            px, py = tr.to_px(pad.x, pad.y)
+            if not (x0 <= px < x1 and y0 <= py < y1):
+                continue
+            color = (110, 110, 110)
+            if ref_tokens:
+                color = (0, 145, 60) if pad.net in ref_tokens else (225, 120, 0)
+            zpx, zpy = (px - x0) * zoom, (py - y0) * zoom
+            mark = 5
+            draw.rectangle((zpx - mark, zpy - mark, zpx + mark, zpy + mark), outline=color, width=2)
+            distance = ((pad.x - finding.x) ** 2 + (pad.y - finding.y) ** 2) ** 0.5
+            if distance <= 1.5:
+                pad_labels.append((zpx + mark + 2, zpy - 12, f"{pad.refdes}.{pad.pin}"))
+        for left, top_px, text in pad_labels[:16]:
+            box_pad = draw.textbbox((left, top_px), text, font=near_font)
+            draw.rectangle(
+                (box_pad[0] - 2, box_pad[1] - 1, box_pad[2] + 2, box_pad[3] + 1),
+                fill=(255, 255, 255),
+                outline=(200, 200, 200),
+            )
+            draw.text((left, top_px), text, fill=(40, 40, 40), font=near_font)
+
         zx, zy = (cx - x0) * zoom, (cy - y0) * zoom
         radius = 18
         draw.ellipse((zx - radius, zy - radius, zx + radius, zy + radius), outline=(200, 0, 0), width=3)
@@ -188,6 +221,16 @@ def render_finding_crops(
         box2 = draw.textbbox((8, box[3] + 10), coord, font=font)
         draw.rectangle((4, box[3] + 8, box2[2] + 8, box2[3] + 6), fill=(255, 255, 255), outline=(180, 180, 180))
         draw.text((8, box[3] + 10), coord, fill=(60, 60, 60), font=font)
+        legend = "焊盘点 绿=同网络 橙=异网络 灰=网络未知" if ref_tokens else "焊盘点 灰=网络未知"
+        legend_box = draw.textbbox((0, 0), legend, font=near_font)
+        lx = img.width - (legend_box[2] - legend_box[0]) - 14
+        ly = img.height - 22
+        draw.rectangle(
+            (lx - 4, ly - 4, lx + (legend_box[2] - legend_box[0]) + 4, ly + 18),
+            fill=(255, 255, 255),
+            outline=(180, 180, 180),
+        )
+        draw.text((lx, ly), legend, fill=(60, 60, 60), font=near_font)
         path = crops_dir / f"crop-{index:02d}.png"
         img.save(path)
         results.append(

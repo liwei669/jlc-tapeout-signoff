@@ -25,7 +25,7 @@
 ### 证据与基准
 
 - 报告：`report.json` / `report.md` / `index.html` / `board.png`（顶层红、底层蓝、双层紫；有铜绿圈、缺铜灰叉、问题红环）。
-- 问题定位图：每条 blocker/error 生成 3mm 窗口、4 倍放大的裁图（`crops/`），标十字与红圈，`index.html` 内嵌、`report.json` 记 `finding_crops`。
+- 问题定位图：每条 blocker/error 生成 3mm 窗口、4 倍放大的裁图（`crops/`），标十字与红圈，焊盘中心按同网络/异网络着色并标位号引脚，`index.html` 内嵌、`report.json` 记 `finding_crops`。
 - 缺陷注入基准：36 个单点变异体、11 种类型，召回 36/36，干净板误报 0；快照见 `docs/benchmark.md`。
 - 三块真实工程实测：CH224K PASS 0 条；降压电源板 PASS_WITH_WARNINGS（warn 75、info 2，门控触发）；多层控制板 PASS_WITH_WARNINGS（warn 4、info 1，IPC 覆盖 76.9%）。
 - 性能：核心签核 194–245ms；完整 CLI 1.30–1.39s（含出图与四份报告落盘）。
