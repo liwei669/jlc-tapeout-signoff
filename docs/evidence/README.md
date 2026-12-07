@@ -1,0 +1,39 @@
+# 证据目录
+
+本目录放的是「跑过并留下痕迹」的证据，不是设计说明。所有文件都由仓库内命令生成，已脱敏（不含本机路径、用户名与凭据）。
+
+## multivendor/ 多厂商模型接入记录
+
+生成命令：
+
+```powershell
+python demo\multivendor_demo.py --provider deepseek --model deepseek-flash
+python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-260915
+```
+
+记录内容是整段对话：模型名、它自己选中的工具、入参、工具返回摘要、它的结论。能证明的事：
+
+1. 模型没有被指定工具名或参数格式，是在 MCP 工具清单里自己选的；
+2. 同一套 `signoff_mcp.py` 与 `signoff/` 判定逻辑被两家厂商的模型直接调用，工具侧不感知厂商；
+3. 换厂商只换 `demo/multivendor_demo.py` 里的一个适配器。
+
+| 文件 | 厂商 | 模型 | 自决行为 |
+| --- | --- | --- | --- |
+| `deepseek-20261207-231908.md` | DeepSeek | deepseek-flash | 调 `signoff_check_package` 后又调 `signoff_explain_codes` 核对代码含义，并提醒 PASS 不等于电气设计正确 |
+| `doubao-20261207-232105.md` | 豆包（火山方舟） | doubao-seed-2-1-lite-260915 | 选中 `signoff_check_package`，传 `with_artwork=true`，按 `counts` 汇报 0 问题 |
+
+## mcp-client.txt 协议级调用记录
+
+生成命令：`python demo\mcp_client_demo.py`
+
+不依赖任何模型厂商：标准 MCP 客户端拉起 stdio 服务、列出工具、调一次真实签核。用于把「工具可被任意 MCP 宿主接入」与「某个厂商的模型能调它」这两件事分开证明。
+
+## 复核方式
+
+```powershell
+python -m unittest discover -p "test_signoff*.py"
+python -m signoff selftest
+python -m signoff benchmark
+```
+
+`docs/benchmark.md` 是 `signoff benchmark` 的输出快照，`out/` 下的原始 json 与报告不入库（`.gitignore` 已排除）。

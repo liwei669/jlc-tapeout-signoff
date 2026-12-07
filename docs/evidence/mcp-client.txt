@@ -1,0 +1,38 @@
+启动 MCP 服务： <repo>\.venv\Scripts\python.exe <repo>\signoff_mcp.py --allowed-root <repo> --out-root <repo>\out\demo\mcp
+协议版本：2025-11-25  服务：tapeout-signoff 
+可用工具：4 个
+  - signoff_check_package(package_path, with_artwork, out_dir)  对已导出的制造包做离线签核（纯本地，不调用 EDA）。
+
+package_path 可以是制造包目录，也可以是 signoff_collect 的输出目录（内含 package/ 子目录）。
+with_artwork=False 时跳过 Gerber 反推连通性，只做源侧对账（更快）。
+out_dir 非空时把 JSON/Markdown/HTML 报告写到 --out-root 下的该目录，并在 report_paths 返回路径。
+
+  - signoff_collect(project_path)  用嘉立创EDA专业版 CLI 导出制造包到 --out-root 下的时间戳目录（本服务唯一的写操作）。
+
+导出前会复制工程副本再打开，并对比工程文件哈希确认原工程未被改动（original_unchanged）。
+CLI 不可用时返回可操作提示（安装专业版、用 --cli 指定 lceda-pro.exe 或设置 LCEDA_CLI）。
+
+  - signoff_benchmark(package_path, kinds, out_dir)  跑缺陷注入基准：在真实制造包上做单点变异，量化召回率、误报与耗时。
+
+kinds 省略时跑全部变异类型；传数组时只跑指定类型（建议先用 ["cpl_rotation"] 确认链路）。
+out_dir 非空时把 benchmark.json / benchmark.md 写到 --out-root 下的该目录。
+
+  - signoff_explain_codes()  返回全部签核问题代码（S1_S2_*、PAD_*、ARTWORK_*、CPL_*、BOM_* 等）的中文含义表。
+
+用于向用户解释签核结果；不读文件、不调用 EDA。
+
+----------------------------------------------------------------------
+{
+  "ok": true,
+  "verdict": "PASS",
+  "counts": {
+    "blocker": 0,
+    "error": 0,
+    "warn": 0,
+    "info": 0
+  },
+  "project": "ch224k",
+  "report_paths": []
+}
+----------------------------------------------------------------------
+MCP 调用完成：工具侧与宿主/模型厂商解耦，换宿主不需要改这个服务。
