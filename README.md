@@ -3,7 +3,8 @@
 
 [![tests](https://github.com/liwei669/jlc-tapeout-signoff/actions/workflows/tests.yml/badge.svg)](https://github.com/liwei669/jlc-tapeout-signoff/actions/workflows/tests.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![python](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue)](#2-30-秒上手)
+[![python](https://img.shields.io/badge/python-3.10%20%7C%203.13-blue)](#2-30-秒上手)
+[![release](https://img.shields.io/github/v/release/liwei669/jlc-tapeout-signoff)](CHANGELOG.md)
 
 > **IPC-D-356 测试点文件只能证明「导出器认为它对」。只有把 Gerber/钻孔反推成物理铜连通性（artwork 网表），才能证明「板厂真做出来是对的」。**
 
@@ -435,7 +436,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |
 | 话题标签 | `#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛` |
 
-配套文档：[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)、[录屏提词卡](docs/record-card.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)。
+配套文档：[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)、[录屏提词卡](docs/record-card.md)、[提交页文案](docs/submission.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)、[变更记录](CHANGELOG.md)。
 
 ## 13. 许可
 

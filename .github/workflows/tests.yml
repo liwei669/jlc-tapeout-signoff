@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ["3.11", "3.13"]
+        python: ["3.10", "3.13"]
     env:
       # Windows 控制台默认 cp1252，测试与 CLI 输出含中文，统一按 UTF-8 处理
       PYTHONUTF8: "1"
