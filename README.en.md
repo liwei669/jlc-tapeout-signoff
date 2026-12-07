@@ -77,6 +77,8 @@ png: ...\board.png
 
 Exit codes: `0` pass (`PASS` or `PASS_WITH_WARNINGS`); `2` fail (any error or blocker, or a benchmark regression); `3` unknown (the sign-off pipeline itself raised). Tool-level errors such as a missing project or a missing EDA CLI return `1`.
 
+If this is your first time, start with the [usage manual](docs/usage.md) (Chinese; full flow from install to reading a report).
+
 ## 3. Three-source isomorphism
 
 ```text
@@ -437,7 +439,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |
 | Hashtags | `#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛` |
 
-Related documents: [design and implementation](docs/tapeout-signoff.md), [acceptance table](docs/acceptance.md), [5-minute demo script](docs/demo-script.md), [recording cue card](docs/record-card.md), [submission copy](docs/submission.md), [benchmark details](docs/benchmark.md), [multi-vendor evidence](docs/evidence/README.md), [changelog](CHANGELOG.md) — all in Chinese.
+Related documents: [usage manual](docs/usage.md), [design and implementation](docs/tapeout-signoff.md), [acceptance table](docs/acceptance.md), [5-minute demo script](docs/demo-script.md), [recording cue card](docs/record-card.md), [submission copy](docs/submission.md), [benchmark details](docs/benchmark.md), [multi-vendor evidence](docs/evidence/README.md), [changelog](CHANGELOG.md) — all in Chinese.
 
 ## 13. License
 

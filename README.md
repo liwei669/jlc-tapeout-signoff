@@ -81,6 +81,8 @@ png: ...\board.png
 
 退出码：`0` 通过（PASS 或 PASS_WITH_WARNINGS）；`2` 失败（有 error/blocker，或基准退化）；`3` 未知（签核流程自身异常）。`collect` 的工程不存在、CLI 找不到等工具错误返回 `1`。
 
+第一次用请先看 [使用手册](docs/usage.md)（从装环境到读报告的完整流程）。
+
 ## 3. 三源同构
 
 ```text
@@ -443,7 +445,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |
 | 话题标签 | `#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛` |
 
-配套文档：[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)、[录屏提词卡](docs/record-card.md)、[提交页文案](docs/submission.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)、[变更记录](CHANGELOG.md)。
+配套文档：[使用手册](docs/usage.md)、[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)、[录屏提词卡](docs/record-card.md)、[提交页文案](docs/submission.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)、[变更记录](CHANGELOG.md)。
 
 ## 13. 许可
 

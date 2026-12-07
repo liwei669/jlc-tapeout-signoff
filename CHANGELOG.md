@@ -38,7 +38,7 @@
 
 ### 文档与演示
 
-- 中文 README、英文 README、设计实现、目标验收表、5 分钟演示分镜、录屏提词卡、基准明细。
+- 中文 README、英文 README、使用手册、设计实现、目标验收表、5 分钟演示分镜、录屏提词卡、基准明细。
 - 演示脚本：`demo/run_demo.ps1`（六步）、`prepare_recording.ps1`（录前预演）、`mutants_demo.py`、`abnormal_demo.py`、`mcp_client_demo.py`、`multivendor_demo.py`。
 - CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 124 个用例、`selftest` 与 `benchmark`。
 
