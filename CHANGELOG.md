@@ -25,6 +25,7 @@
 ### 证据与基准
 
 - 报告：`report.json` / `report.md` / `index.html` / `board.png`（顶层红、底层蓝、双层紫；有铜绿圈、缺铜灰叉、问题红环）。
+- 问题定位图：每条 blocker/error 生成 3mm 窗口、4 倍放大的裁图（`crops/`），标十字与红圈，`index.html` 内嵌、`report.json` 记 `finding_crops`。
 - 缺陷注入基准：36 个单点变异体、11 种类型，召回 36/36，干净板误报 0；快照见 `docs/benchmark.md`。
 - 三块真实工程实测：CH224K PASS 0 条；降压电源板 PASS_WITH_WARNINGS（warn 75、info 2，门控触发）；多层控制板 PASS_WITH_WARNINGS（warn 4、info 1，IPC 覆盖 76.9%）。
 - 性能：核心签核 194–245ms；完整 CLI 1.30–1.39s（含出图与四份报告落盘）。
@@ -39,7 +40,7 @@
 
 - 中文 README、英文 README、设计实现、目标验收表、5 分钟演示分镜、录屏提词卡、基准明细。
 - 演示脚本：`demo/run_demo.ps1`（六步）、`prepare_recording.ps1`（录前预演）、`mutants_demo.py`、`abnormal_demo.py`、`mcp_client_demo.py`、`multivendor_demo.py`。
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 123 个用例、`selftest` 与 `benchmark`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 124 个用例、`selftest` 与 `benchmark`。
 
 ### 已知限制（v0.1.0）
 

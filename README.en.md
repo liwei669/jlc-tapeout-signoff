@@ -224,6 +224,10 @@ Injecting the bridge `bridge_U3.A7__U3.A6` (two pads on different nets joined by
   [blocker] ARTWORK_SHORT              U2.4           @(5.35,3.00) artwork 上 2 个不同网络连成了同一块铜（短路）：DM + DP
 ```
 
+For this blocker the report generates a 4x zoom locator image (3 mm window centred on the finding; red = top copper, blue = bottom copper, purple = both layers; crosshair and red ring mark the spot) and embeds it in `index.html`:
+
+![Locator image after injecting the bridge](docs/assets/crop-bridge-U2.4.png)
+
 Shifting the whole top copper layer by 0.20 mm simulates an exporter layer offset: position problems are errors, while a 0.2 mm footprint-convention offset is a warn:
 
 ```text
@@ -256,7 +260,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
 | Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 36/36, recall 100%, 100% within each of the 11 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.30–1.39 s; core sign-off 194–245 ms | Met |
-| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 123 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
+| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 124 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real boards exported and judged: 1 PASS, 2 PASS_WITH_WARNINGS (1 with the artwork verdict gated) | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
@@ -338,6 +342,7 @@ Report artifacts written by `check`:
 | `report.md` | The same content, human-readable |
 | `index.html` | Single-file report: verdict badge, scale, findings, input hash table |
 | `board.png` | Board evidence image: top red, bottom blue, both purple; pads with copper green, without copper grey, findings red rings |
+| `crops/` | Zoomed locator image per blocker/error: 3 mm window centred on the finding, 4x the native grid, crosshair and red ring; embedded in `index.html` |
 
 ## 10. MCP server
 
@@ -426,7 +431,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | --- | --- |
 | Standalone public repository | The repository contains only the tape-out sign-off tool (`signoff/`, `signoff_mcp.py`, tests, docs, `demo/`), with no other product code |
 | Commit history | Committed in milestones: export pipeline, artwork reconstruction, topology comparison, defect-injection benchmark, docs and demo scripts; every step is reproducible with a command |
-| At least 3 runnable cases | 123 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
+| At least 3 runnable cases | 124 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
 | Real I/O | Three real LCEDA Pro projects exported and judged (results in section 5); the real CH224K fabrication package is bundled for offline reproduction |
 | Error handling | Missing fabrication file → `SIGNOFF_CRASH` (blocker) with exit code 2, report still written; missing project path → exit code 1, distinct from “board is bad” |
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |

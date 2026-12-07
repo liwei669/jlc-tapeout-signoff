@@ -96,7 +96,7 @@ def render_markdown(report: Report) -> str:
     return "\n".join(lines)
 
 
-def render_html(report: Report) -> str:
+def render_html(report: Report, *, crops: list[dict] | None = None) -> str:
     counts = report.counts()
     rows = []
     for f in _sorted_findings(report):
@@ -126,6 +126,34 @@ def render_html(report: Report) -> str:
         for k, v in report.inputs.items()
     )
     badge = {"PASS": "#1a7f37", "PASS_WITH_WARNINGS": "#9a6700", "FAIL": "#cf222e"}.get(report.verdict, "#57606a")
+    crop_cards = ""
+    if crops:
+        cards = []
+        for item in crops:
+            coord = (
+                f"({item['x']:.3f}, {item['y']:.3f})mm"
+                if item.get("x") is not None and item.get("y") is not None
+                else ""
+            )
+            cards.append(
+                "<figure class='crop'><img src='{src}' alt='{alt}'><figcaption>"
+                "<b>{sev}</b> {code}　{ref}.{pin}<br><span class='meta'>{coord}　{net}</span>"
+                "<br><span class='msg'>{msg}</span></figcaption></figure>".format(
+                    src=html.escape(item["file"]),
+                    alt=html.escape(f"{item['code']} {item['refdes']}.{item['pin']}"),
+                    sev=html.escape(item["severity"]),
+                    code=html.escape(item["code"]),
+                    ref=html.escape(item["refdes"]),
+                    pin=html.escape(item["pin"]),
+                    coord=html.escape(coord),
+                    net=html.escape(item.get("net") or ""),
+                    msg=html.escape(item.get("message") or ""),
+                )
+            )
+        crop_cards = (
+            "<h2>问题定位图（放大 {zoom} 倍，红=顶层铜 蓝=底层铜 紫=双层铜）</h2>"
+            "<div class='crops'>{cards}</div>".format(zoom="4", cards="".join(cards))
+        )
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>投板签核报告</title>
 <style>
@@ -135,6 +163,11 @@ table{{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}}
 th,td{{border:1px solid #d0d7de;padding:6px 8px;text-align:left;vertical-align:top}}
 th{{background:#f6f8fa}} tr.blocker td,tr.error td{{background:#fff1f0}} tr.warn td{{background:#fffbe6}}
 code{{font-size:12px}} .meta{{color:#57606a;font-size:13px}}
+.crops{{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0}}
+.crop{{margin:0;border:1px solid #d0d7de;border-radius:6px;padding:8px;width:340px;background:#fff}}
+.crop img{{width:100%;height:auto;image-rendering:pixelated}}
+.crop figcaption{{font-size:12px;line-height:1.5}}
+.crop .msg{{color:#57606a}}
 </style></head><body>
 <h1>投板签核报告：{html.escape(report.project)}</h1>
 <p><span class="badge">{html.escape(report.verdict)}</span></p>
@@ -144,6 +177,7 @@ code{{font-size:12px}} .meta{{color:#57606a;font-size:13px}}
 <table><tr><th>级别</th><th>代码</th><th>网络</th><th>位号</th><th>引脚</th><th>坐标(mm)</th><th>层</th><th>说明</th><th>期望</th><th>实际</th></tr>
 {''.join(rows) if rows else '<tr><td colspan="10">没有发现问题。</td></tr>'}
 </table>
+{crop_cards}
 <h2>输入文件（SHA256）</h2><table><tr><th>文件</th><th>大小</th><th>SHA256</th></tr>{input_rows}</table>
 <h2>边界说明</h2>
 <ul><li>本报告校验制造文件与设计源的一致性，不替代嘉立创官方 DRC/ERC。</li>
@@ -152,7 +186,13 @@ code{{font-size:12px}} .meta{{color:#57606a;font-size:13px}}
 </body></html>"""
 
 
-def write_reports(report: Report, out_dir: str | Path, *, extra: dict | None = None) -> dict[str, str]:
+def write_reports(
+    report: Report,
+    out_dir: str | Path,
+    *,
+    extra: dict | None = None,
+    crops: list[dict] | None = None,
+) -> dict[str, str]:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     if not report.generated_at:
@@ -171,10 +211,14 @@ def write_reports(report: Report, out_dir: str | Path, *, extra: dict | None = N
     }
     if extra:
         payload.update(extra)
+    if crops:
+        payload["finding_crops"] = [
+            {k: v for k, v in item.items() if k != "message"} for item in crops
+        ]
     json_path = out / "report.json"
     md_path = out / "report.md"
     html_path = out / "index.html"
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     md_path.write_text(render_markdown(report), encoding="utf-8")
-    html_path.write_text(render_html(report), encoding="utf-8")
+    html_path.write_text(render_html(report, crops=crops), encoding="utf-8")
     return {"json": str(json_path), "md": str(md_path), "html": str(html_path)}

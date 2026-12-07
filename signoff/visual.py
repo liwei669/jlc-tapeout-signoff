@@ -118,3 +118,89 @@ def render_board(
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out)
     return str(out)
+
+
+def render_finding_crops(
+    conn: ArtworkConnectivity,
+    findings: list[Finding],
+    out_dir: str | Path,
+    *,
+    limit: int = 12,
+    half_mm: float = 3.0,
+    zoom: int = 4,
+    severities: tuple[str, ...] = ("blocker", "error"),
+) -> list[dict]:
+    """为每条 blocker/error 生成一张放大定位图，返回清单（供 HTML 报告内嵌引用）。
+
+    与整板图不同，这里按 0.05mm 栅格原始分辨率裁窗再放大，0.2mm 的层偏、单条细线短路
+    都能看清形状；图上画十字与红圈标出问题点，左上角写代码与位号引脚。
+    """
+    tr = conn.transform
+    if tr is None:
+        return []
+    top = conn.masks.get("top")
+    bot = conn.masks.get("bottom")
+    selected = [
+        f for f in findings
+        if f.severity in severities and f.x is not None and f.y is not None
+    ]
+    selected.sort(key=lambda f: (-SEVERITY_ORDER.get(f.severity, 0), f.code, f.refdes, f.pin))
+    selected = selected[:limit]
+    if not selected:
+        return []
+
+    crops_dir = Path(out_dir) / "crops"
+    crops_dir.mkdir(parents=True, exist_ok=True)
+    font, _cjf = _font(15)
+    results: list[dict] = []
+    for index, finding in enumerate(selected, start=1):
+        cx, cy = tr.to_px(float(finding.x), float(finding.y))
+        half = max(8, int(round(half_mm / tr.res)))
+        x0 = max(0, int(cx) - half)
+        x1 = min(tr.width, int(cx) + half)
+        y0 = max(0, int(cy) - half)
+        y1 = min(tr.height, int(cy) + half)
+        if x1 - x0 < 16 or y1 - y0 < 16:
+            continue
+        h_sub, w_sub = y1 - y0, x1 - x0
+        array = np.full((h_sub, w_sub, 3), 255, dtype=np.uint8)
+        t_mask = np.zeros((h_sub, w_sub), dtype=bool)
+        b_mask = np.zeros((h_sub, w_sub), dtype=bool)
+        if top is not None:
+            t_mask = top[y0:y1, x0:x1]
+        if bot is not None:
+            b_mask = bot[y0:y1, x0:x1]
+        array[t_mask] = (214, 40, 40)
+        array[b_mask] = (40, 79, 200)
+        array[t_mask & b_mask] = (140, 60, 160)
+        img = Image.fromarray(array).resize((w_sub * zoom, h_sub * zoom), Image.NEAREST)
+        draw = ImageDraw.Draw(img)
+        zx, zy = (cx - x0) * zoom, (cy - y0) * zoom
+        radius = 18
+        draw.ellipse((zx - radius, zy - radius, zx + radius, zy + radius), outline=(200, 0, 0), width=3)
+        draw.line((zx - radius - 10, zy, zx + radius + 10, zy), fill=(200, 0, 0), width=1)
+        draw.line((zx, zy - radius - 10, zx, zy + radius + 10), fill=(200, 0, 0), width=1)
+        label = f"{finding.code} {finding.refdes}.{finding.pin}".strip().rstrip(".")
+        coord = f"({finding.x:.2f}, {finding.y:.2f})mm"
+        box = draw.textbbox((8, 8), label, font=font)
+        draw.rectangle((4, 4, box[2] + 8, box[3] + 6), fill=(255, 255, 255), outline=(180, 180, 180))
+        draw.text((8, 8), label, fill=(20, 20, 20), font=font)
+        box2 = draw.textbbox((8, box[3] + 10), coord, font=font)
+        draw.rectangle((4, box[3] + 8, box2[2] + 8, box2[3] + 6), fill=(255, 255, 255), outline=(180, 180, 180))
+        draw.text((8, box[3] + 10), coord, fill=(60, 60, 60), font=font)
+        path = crops_dir / f"crop-{index:02d}.png"
+        img.save(path)
+        results.append(
+            {
+                "severity": finding.severity,
+                "code": finding.code,
+                "refdes": finding.refdes,
+                "pin": finding.pin,
+                "net": finding.net,
+                "x": finding.x,
+                "y": finding.y,
+                "message": finding.message,
+                "file": f"crops/{path.name}",
+            }
+        )
+    return results

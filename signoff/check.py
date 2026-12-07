@@ -704,13 +704,14 @@ def run_check_data(
     report.finalize()
 
     artifacts = {}
+    crops: list[dict] = []
     if out_dir is not None:
         out_path = Path(out_dir)
         extra = {}
         conn = getattr(data, "artwork", None)
         if conn is not None:
             try:
-                from .visual import render_board
+                from .visual import render_board, render_finding_crops
 
                 png = render_board(
                     conn,
@@ -719,11 +720,14 @@ def run_check_data(
                     title=f"{report.project} 投板签核",
                 )
                 extra["board_png"] = png
+                crops = render_finding_crops(conn, report.findings, out_path)
             except Exception as exc:  # 出图是辅助证据，失败不影响结论
                 report.warnings.append(f"板面标注图生成失败：{type(exc).__name__}")
-        artifacts = write_reports(report, out_path, extra=extra or None)
+        artifacts = write_reports(report, out_path, extra=extra or None, crops=crops or None)
         if extra.get("board_png"):
             artifacts["png"] = extra["board_png"]
+        if crops:
+            artifacts["crops"] = str(out_path / "crops")
     return CheckResult(package=None, report=report, artifacts=artifacts, inputs=data.inputs)
 
 

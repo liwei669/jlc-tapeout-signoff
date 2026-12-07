@@ -94,6 +94,38 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(_pids_from_tasklist(""), set())
         self.assertEqual(_pids_from_tasklist("info: no tasks are running"), set())
 
+    def test_finding_crops_are_written_for_defects(self):
+        """有 blocker/error 时要生成放大定位图，并在 HTML/JSON 里引用；好板不生成。"""
+        from signoff.defects import build_mutants
+        from signoff.package import load_package
+        from signoff.check import run_check_data
+
+        data = load_package(Path(self.package))
+        bridge = next(m for m in build_mutants(data) if m.name.startswith("bridge"))
+        bridge.apply()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                result = run_check_data(data, project="crop-test", out_dir=tmp)
+                self.assertEqual(result.report.verdict, "FAIL")
+                crops = sorted((Path(tmp) / "crops").glob("*.png"))
+                self.assertTrue(crops, "有 blocker 时应生成定位图")
+                html = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+                self.assertIn("问题定位图", html)
+                self.assertIn("crops/crop-01.png", html)
+                payload = json.loads((Path(tmp) / "report.json").read_text(encoding="utf-8"))
+                items = payload.get("finding_crops") or []
+                self.assertTrue(items, "report.json 应记录 finding_crops")
+                self.assertTrue((Path(tmp) / items[0]["file"]).is_file())
+                self.assertEqual(items[0]["code"], "ARTWORK_SHORT")
+        finally:
+            bridge.undo()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            clean = run_check_data(load_package(Path(self.package)), project="clean", out_dir=tmp)
+            self.assertEqual(sum(clean.report.counts().values()), 0)
+            self.assertFalse(list((Path(tmp) / "crops").glob("*.png")) if (Path(tmp) / "crops").is_dir() else [])
+            self.assertNotIn("问题定位图", (Path(tmp) / "index.html").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
