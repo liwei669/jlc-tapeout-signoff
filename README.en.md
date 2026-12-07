@@ -369,9 +369,11 @@ Boundaries: reads are limited to real paths under `--allowed-root`, writes to `-
 }
 ```
 
-### 10.1 Protocol-level call
+### 10.1 Protocol-level call and host integration
 
 `demo/mcp_client_demo.py` uses a standard MCP client (the `mcp` package, stdio + JSON-RPC) to start the server, list tools and run one real sign-off. The demo depends on no model vendor and shows that the tool side only relies on the MCP protocol.
+
+`integrations/` ships ready-to-edit configs for Claude Desktop, Cursor and VS Code, plus the shared conventions: see [host integration](integrations/README.md).
 
 ### 10.2 Multi-vendor model integration
 
