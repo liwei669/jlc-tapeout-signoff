@@ -45,6 +45,32 @@ class PipelineTest(unittest.TestCase):
             for meta in payload["inputs"].values():
                 self.assertEqual(len(meta["sha256"]), 64)
 
+    def test_signoff_pdf_is_one_page(self):
+        """默认产物里应有一页式签核单 PDF，且是可被阅读器打开的合法 PDF。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run_check(self.package, out_dir=tmp, with_artwork=True)
+            pdf_path = Path(result.artifacts.get("pdf", ""))
+            self.assertTrue(pdf_path.is_file(), result.artifacts)
+            blob = pdf_path.read_bytes()
+            self.assertTrue(blob.startswith(b"%PDF-1.4"), blob[:8])
+            self.assertGreater(len(blob), 20_000, "PDF 太小，可能没画上图")
+            self.assertIn("/Count 1", blob[:4000].decode("latin-1"))
+
+    def test_strict_exit_code_treats_warn_as_failure(self):
+        """--strict 让 warn 也变成退出码 2，便于流水线做零告警门禁。"""
+        from types import SimpleNamespace
+
+        from signoff.cli import _exit_code_for
+
+        def report(verdict: str, counts: dict):
+            return SimpleNamespace(verdict=verdict, counts=lambda: counts)
+
+        self.assertEqual(_exit_code_for(report("PASS", {})), 0)
+        self.assertEqual(_exit_code_for(report("PASS", {"warn": 3})), 0)
+        self.assertEqual(_exit_code_for(report("PASS", {"warn": 3}), strict=True), 2)
+        self.assertEqual(_exit_code_for(report("FAIL", {"blocker": 1}), strict=True), 2)
+        self.assertEqual(_exit_code_for(report("UNKNOWN", {})), 3)
+
     def test_findings_are_locatable(self):
         """每条 error/blocker 都必须能定位到坐标或元件，不允许只有结论。"""
         result = run_check(self.package, with_artwork=True)

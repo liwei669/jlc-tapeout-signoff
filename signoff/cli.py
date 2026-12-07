@@ -42,6 +42,17 @@ def cmd_collect(args: argparse.Namespace) -> int:
     return EXIT_PASS
 
 
+def _exit_code_for(report, *, strict: bool = False) -> int:
+    """判定到退出码的映射；strict 时把 warn 也当失败，便于流水线做零告警门禁。"""
+    if report.verdict == "FAIL":
+        return EXIT_FAIL
+    if report.verdict == "UNKNOWN":
+        return EXIT_UNKNOWN
+    if strict and report.counts().get("warn", 0) > 0:
+        return EXIT_FAIL
+    return EXIT_PASS
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     if _is_package(target):
@@ -71,13 +82,12 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"  ... 其余 {len(report.findings) - args.limit} 条见报告")
     for name, path in result.artifacts.items():
         print(f"{name}: {path}")
+    warn_count = report.counts().get("warn", 0)
+    if args.strict and warn_count:
+        print(f"严格模式：存在 {warn_count} 条 warn，按失败处理（退出码 2）")
     if args.json:
         print(json.dumps([f.as_dict() for f in report.findings], ensure_ascii=False, indent=2))
-    if report.verdict == "FAIL":
-        return EXIT_FAIL
-    if report.verdict == "UNKNOWN":
-        return EXIT_UNKNOWN
-    return EXIT_PASS
+    return _exit_code_for(report, strict=args.strict)
 
 
 def cmd_selftest(args: argparse.Namespace) -> int:
@@ -137,6 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--keep-work", action="store_true", default=True)
     k.add_argument("--limit", type=int, default=30, help="终端最多显示多少条问题")
     k.add_argument("--json", action="store_true", help="额外输出 JSON 明细")
+    k.add_argument("--strict", action="store_true", help="严格模式：有 warn 也按失败返回退出码 2")
     k.set_defaults(func=cmd_check)
 
     s = sub.add_parser("selftest", help="用仓库内置真实样本跑一遍（离线）")

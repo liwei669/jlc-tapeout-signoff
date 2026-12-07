@@ -728,6 +728,18 @@ def run_check_data(
             artifacts["png"] = extra["board_png"]
         if crops:
             artifacts["crops"] = str(out_path / "crops")
+        try:
+            from .pdf import render_signoff_pdf
+
+            pdf_path = render_signoff_pdf(
+                report,
+                out_path / "signoff.pdf",
+                board_png=extra.get("board_png"),
+                crops=crops,
+            )
+            artifacts["pdf"] = pdf_path
+        except Exception as exc:  # 一页签核单同样只是辅助产物，失败不影响结论
+            report.warnings.append(f"签核单 PDF 生成失败：{type(exc).__name__}")
     return CheckResult(package=None, report=report, artifacts=artifacts, inputs=data.inputs)
 
 

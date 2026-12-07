@@ -23,7 +23,7 @@
 | --- | --- | --- | --- | --- |
 | 0:00 | `python -m signoff --help` | `{collect,check,selftest,benchmark}`、`collect             导出制造包（Gerber/钻孔/CPL/BOM/IPC-356/叠层/网表）`、`check               对工程或制造包执行签核` | 投板前要回答的不是设计合不合规，而是板厂照这包文件做出来的板子，连接是不是图纸那个样子。DRC 和 IPC-356 都在 EDA 里，导出器错了两边一起错。 | 终端没输出：直接报四条子命令（导出、签核、自检、注入基准），不补敲。 |
 | 0:25 | `python -m signoff collect C:\boards\CH224K-PD-多快充协议诱骗模块.eprj3 --out out\signoff` | `"original_unchanged": "True"`、`"warnings": []`、`制造包：...\package`、`清单：...\manifest.json` | 一条命令完成导出：先复制工程副本，再逐个调用官方扩展 API，一个产物一次调用，失败只重试这一步；前后各做一次哈希，原工程零改动。 | 超时或报错：停三秒说「导出是外部依赖，会超时」，改跑 `demo\run_demo.ps1 -Offline`，后面镜头用内置快照。 |
-| 1:35 | `python -m signoff check "out\signoff\CH224K-PD-多快充协议诱骗模块-<时间>\package"` | `工程：ch224k`、`结论：PASS  无问题`、`json:`、`md:`、`html:`、`png:` | 好板必须干净。三源按器件端点拓扑判等：两极元件不看脚号，网络名字不同也不算差异。证据图里绿圈是焊盘上有铜，红环才是问题，这张图给硬件工程师定位用。 | 结论不是 PASS：换回内置快照 `python -m signoff check signoff/fixtures/ch224k`，口播「用仓库内置同板快照」。 |
+| 1:35 | `python -m signoff check "out\signoff\CH224K-PD-多快充协议诱骗模块-<时间>\package"` | `工程：ch224k`、`结论：PASS  无问题`、`json:`、`md:`、`html:`、`png:`、`pdf:` | 好板必须干净。三源按器件端点拓扑判等：两极元件不看脚号，网络名字不同也不算差异。证据图里绿圈是焊盘上有铜，红环才是问题，这张图给硬件工程师定位用。 | 结论不是 PASS：换回内置快照 `python -m signoff check signoff/fixtures/ch224k`，口播「用仓库内置同板快照」。 |
 | 2:25 | `python demo\mutants_demo.py` | `可用变异体：36 个`、`结论：FAIL   blocker=1`、`[blocker] ARTWORK_SHORT`、`结论：FAIL   error=53 warn=102`、`结论：FAIL   error=2`、`结论：FAIL   error=1`、4 次 `命中：是` | 往内存里的图元注入四类典型缺陷：桥连、整层偏 0.2mm、漏一个焊盘闪光、CPL 转 180 度。不改工程、不改制造包，跑完立刻还原；命中判定是出现该类型允许的代码，不是随便报一条。 | 某条变成 PASS：不解释、不重跑，按实际输出讲，再切 `docs\benchmark.md` 的 36/36 说明整体召回。 |
 | 3:30 | `python -m signoff benchmark --out out\benchmark` | `干净板：PASS  问题 0 条  error/blocker 0 条`、`变异体：36  命中 36  召回 100.0%`、`  layer_shift      8/8  100%`、`  short_bridge     4/4  100%` | 单个例子不算证据，所以有缺陷注入基准：36 个单点变异体，覆盖 11 种缺陷类型，召回 100%，干净板 0 误报。 | 命中数少于 36：如实念屏幕数字，说「这条我复跑确认」，不编原因。 |
 | 4:05 | `python -m signoff check "out\signoff\多层控制板-<时间>\package"` | `结论：PASS_WITH_WARNINGS  info=1 warn=4`、`[warn   ] IPC_COVERAGE_PARTIAL`、`76.9%`、`[warn   ] CPL_POSITION_MISMATCH        LCD1.` | 同一套命令对另一块真实板给出判定：43 网络、158 焊盘，结论是有条件通过。它的 IPC-356 只覆盖 76.9% 的引脚，工具只对交集负责并写进报告；3 条 CPL 坐标差是封装原点口径差，按提示不判错。 | 找不到包：先 `Get-ChildItem out\signoff` 看清实际目录名再粘贴；还没有就跳过换板，直接进 4:35。 |
@@ -58,6 +58,7 @@ json: ...\report.json
 md: ...\report.md
 html: ...\index.html
 png: ...\board.png
+pdf: ...\signoff.pdf
 ```
 
 2:25 的四个变异体结论（节选，每个之间还有 `注入内容：` 与 `期望命中：` 两行）：
@@ -149,6 +150,6 @@ png: ...\board.png
 ## 本卡数字的核对来源
 
 - `docs/benchmark.md`（2026-12-07 快照）：干净板 0 条、36/36、召回 100.0%。
-- `docs/acceptance.md`：三块板结论、124 个 unittest、耗时口径。
+- `docs/acceptance.md`：三块板结论、126 个 unittest、耗时口径。
 - `docs/demo-script.md`：8 个镜头的时间轴与旁白要点。
 - 本机复跑：`--version`、`selftest`、`check`（CH224K 与第三块板）、`benchmark`、`demo\mutants_demo.py`、`demo\abnormal_demo.py` 的终端原文。

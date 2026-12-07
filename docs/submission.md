@@ -15,7 +15,7 @@
 - 仓库简介（GitHub About，长版，可放 200 字内）：
 
 ```text
-投板签核（Tapeout Sign-off）：把嘉立创EDA 专业版工程导出成制造包，再把 Gerber/钻孔反推成物理铜连通性（artwork 网表），与原理图网表、PCB 焊盘、IPC-356、CPL、BOM 做四源对账。IPC-356 只能证明导出器认为它对，只有 artwork 能证明板厂做出来是对的。含 36 个缺陷注入基准（召回 36/36）、四份坐标级证据报告、CLI 与 stdio MCP 服务、123 个离线单元测试。
+投板签核（Tapeout Sign-off）：把嘉立创EDA 专业版工程导出成制造包，再把 Gerber/钻孔反推成物理铜连通性（artwork 网表），与原理图网表、PCB 焊盘、IPC-356、CPL、BOM 做四源对账。IPC-356 只能证明导出器认为它对，只有 artwork 能证明板厂做出来是对的。含 36 个缺陷注入基准（召回 36/36）、坐标级证据报告与一页 A4 签核单、CLI 与 stdio MCP 服务、126 个离线单元测试。
 ```
 
 - 话题标签（GitHub Topics）：`eda` `lceda` `jlcpcb` `gerber` `pcb` `tapeout` `ipc-d-356` `excellon` `mcp` `hardware`

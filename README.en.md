@@ -177,7 +177,7 @@ Sample: CH224K sink module (public reference design), a real LCEDA Pro project f
 | error / blocker / warn | 0 / 0 / 0 |
 | Two-source consistency | 0 endpoint-topology differences between S1 and S2; 100% (51/51) IPC-356 coverage of S2, with 0 netlist reconciliation differences and 0 coordinate discrepancies |
 | Core sign-off time | 194–245 ms on repeat runs (226–245 ms recently; 289 ms including cold start); artwork reconstruction accounts for about 202–221 ms |
-| Full CLI time | 1.30–1.39 s (includes rendering `board.png` and writing json/md/html) |
+| Full CLI time | 1.45–1.56 s (includes `board.png`, locator images and the one-page PDF sign-off sheet) |
 
 The per-stage breakdown is written into `report.json` under `stats` (`artwork_ms`, `topology_s1_s2_ms`, `pad_positions_ms`, ...). Absolute timings depend on machine load; verdicts and recall do not change across runs.
 
@@ -262,7 +262,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
 | Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 36/36, recall 100%, 100% within each of the 11 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.30–1.39 s; core sign-off 194–245 ms | Met |
-| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 124 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
+| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 126 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real boards exported and judged: 1 PASS, 2 PASS_WITH_WARNINGS (1 with the artwork verdict gated) | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
@@ -305,6 +305,7 @@ python -m signoff --help
 | | `--no-artwork` | Skip Gerber connectivity reconstruction and do source-side reconciliation only |
 | | `--limit` | Maximum findings printed to the terminal, default 30 |
 | | `--json` | Also print JSON details |
+| `--strict` | Strict mode: warnings also exit with code 2, for zero-warning pipeline gates |
 | `selftest` | `--out` | Report output directory; defaults to a directory next to the sample |
 | `benchmark` | `target` | Fabrication package directory; defaults to the bundled sample |
 | | `--out` | Output directory for `benchmark.json` and `benchmark.md` |
@@ -342,7 +343,8 @@ Report artifacts written by `check`:
 | --- | --- |
 | `report.json` | Verdict, scale statistics, every finding (code, severity, refdes, pin, coordinates, message, evidence), input file hashes, per-stage timing |
 | `report.md` | The same content, human-readable |
-| `index.html` | Single-file report: verdict badge, scale, findings, input hash table |
+| `index.html` | Single-file report: verdict badge, scale, findings, locator images, input hash table |
+| `signoff.pdf` | One-page A4 sign-off sheet: verdict badge, scale, board image, findings, locator images and input SHA256, ready to print and file |
 | `board.png` | Board evidence image: top red, bottom blue, both purple; pads with copper green, without copper grey, findings red rings |
 | `crops/` | Zoomed locator image per blocker/error: 3 mm window centred on the finding, 4x the native grid, crosshair and red ring, pad centres coloured by same/different net and labelled with refdes.pin; embedded in `index.html` |
 
@@ -437,7 +439,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | --- | --- |
 | Standalone public repository | The repository contains only the tape-out sign-off tool (`signoff/`, `signoff_mcp.py`, tests, docs, `demo/`), with no other product code |
 | Commit history | Committed in milestones: export pipeline, artwork reconstruction, topology comparison, defect-injection benchmark, docs and demo scripts; every step is reproducible with a command |
-| At least 3 runnable cases | 124 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
+| At least 3 runnable cases | 126 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
 | Real I/O | Three real LCEDA Pro projects exported and judged (results in section 5); the real CH224K fabrication package is bundled for offline reproduction |
 | Error handling | Missing fabrication file → `SIGNOFF_CRASH` (blocker) with exit code 2, report still written; missing project path → exit code 1, distinct from “board is bad” |
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |

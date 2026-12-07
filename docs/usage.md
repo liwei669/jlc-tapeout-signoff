@@ -73,6 +73,7 @@ json: ...\report\report.json
 md: ...\report\report.md
 html: ...\report\index.html
 png: ...\report\board.png
+pdf: ...\report\signoff.pdf
 crops: ...\report\crops
 ```
 
@@ -123,6 +124,17 @@ crops: ...\report\crops
 
 `board.png` 适合看整体，`crops/` 适合看细节，两者是同一份数据的两种尺度。
 
+### 4.4 一页签核单
+
+每次签核还会生成 `signoff.pdf`：A4 一页，依次是结论徽标与问题计数、规模统计、板面图、问题清单（最多 14 条）、
+问题定位图、输入文件 SHA256。硬件团队评审签字、进项目文件夹归档就用它，内容是 `report.json` 的同源渲染。
+
+一页签核单长这样（注入桥连的 FAIL 报告，实际 PDF 为 A4）：
+
+![一页式签核单](assets/signoff-pdf.png)
+
+流水线里想“零告警才放行”，给 `check` 加 `--strict`：有 warn 也返回退出码 2。
+
 ## 5. 接进 AI 宿主（可选，约 5 分钟）
 
 服务是标准 stdio MCP，配置见 [`integrations/`](../integrations/README.md)。以 Claude Desktop 为例：把 `integrations/claude_desktop_config.json` 里的占位路径改成本机仓库路径，合并进 `claude_desktop_config.json`，重启宿主。
@@ -153,7 +165,7 @@ crops: ...\report\crops
 signoff/            判定逻辑（导出、解析、栅格、拓扑、报告）
 signoff/js/         嘉立创EDA 扩展脚本，每个产物一个
 signoff_mcp.py      stdio MCP 服务
-test_signoff_*.py   124 个离线单元测试
+test_signoff_*.py   126 个离线单元测试
 demo/               演示与预演脚本
 docs/               设计实现、验收表、演示分镜、提词卡、提交文案、证据
 integrations/       Claude Desktop / Cursor / VS Code 的 MCP 配置
