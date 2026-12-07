@@ -1,0 +1,657 @@
+"""把 Gerber/钻孔栅格化，反推 artwork 的真实连通性。
+
+为什么不用几何布尔运算：Gerber 的圆弧、多边形填充、正负极性叠加用精确布尔很容易出错，
+而且我们只需要"连没连"，0.05mm 栅格 + 连通域 + 钻孔并查集在 2/4/6 层板上足够快、足够稳。
+
+核心流程：
+1. 把每层铜（top/bottom/inner*）按 0.05mm 栅格画成二值图（PIL 负责画圆/矩形/多边形/粗线）。
+2. 逐层做连通域标记（行游程 + 并查集，不依赖 scipy）。
+3. 通孔/过孔把不同层的连通域并起来（非金属化孔不并）。
+4. 每个焊盘在对应层上采样，得到它落在哪个铜连通域 -> "artwork 物理网络"。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import math
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from .models import (
+    TOP,
+    BOTTOM,
+    THROUGH,
+    UNKNOWN,
+    Draw,
+    DrillFile,
+    Flash,
+    GerberImage,
+    Hole,
+    NetGraph,
+    Pad,
+    PadTable,
+    Region,
+)
+
+COPPER_LAYER_ORDER = ["top", "inner1", "inner2", "inner3", "inner4", "inner5", "inner6", "bottom"]
+
+
+@dataclass
+class RasterConfig:
+    resolution_mm: float = 0.05
+    margin_mm: float = 0.5
+    # 焊盘采样半径（mm）；0 表示按焊盘尺寸自动估算
+    pad_sample_radius_mm: float = 0.0
+
+
+@dataclass
+class Transform:
+    min_x: float
+    min_y: float
+    res: float
+    width: int
+    height: int
+
+    def to_px(self, x: float, y: float) -> tuple[float, float]:
+        return ((x - self.min_x) / self.res, (self.height - 1) - (y - self.min_y) / self.res)
+
+    def bbox_px(self, x0: float, y0: float, x1: float, y1: float) -> tuple[float, float, float, float]:
+        a = self.to_px(x0, y1)
+        b = self.to_px(x1, y0)
+        return (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+
+
+@dataclass
+class LayerRaster:
+    layer: str
+    mask: np.ndarray
+    labels: np.ndarray
+    transform: Transform
+    region_count: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ArtworkConnectivity:
+    pads: PadTable
+    pad_node: dict[tuple[str, str], int] = field(default_factory=dict)
+    node_pads: dict[int, set[tuple[str, str]]] = field(default_factory=dict)
+    node_label: dict[int, str] = field(default_factory=dict)
+    layer_regions: dict[str, int] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    stats: dict = field(default_factory=dict)
+    masks: dict[str, np.ndarray] = field(default_factory=dict)
+    labels: dict[str, np.ndarray] = field(default_factory=dict)
+    transform: Transform | None = None
+    # 只用于采样、不参与网络比对的点（IPC-356 里的过孔测试点）
+    sampling_only: set = field(default_factory=set)
+    # 每个焊盘在 artwork 上落到的节点（可能有多个：说明这个焊盘自己被拉开了）
+    pad_nodes: dict[tuple[str, str], list[int]] = field(default_factory=dict)
+    # 焊盘铜面积覆盖率（0~1）与铜中心相对焊盘中心的偏移（mm）
+    pad_coverage: dict[tuple[str, str], float] = field(default_factory=dict)
+    pad_offset: dict[tuple[str, str], tuple[float, float]] = field(default_factory=dict)
+    pad_offset_layer: dict[tuple[str, str], str] = field(default_factory=dict)
+    pad_layer_geometry: dict[tuple[str, str], dict[str, tuple[float, float, float]]] = field(default_factory=dict)
+    # 整个焊盘坐在铺铜里、靠铺铜归属连通（没有独立走线）
+    pad_pour: set = field(default_factory=set)
+
+    def graph(self, source: str = "artwork") -> NetGraph:
+        nets: dict[str, set[tuple[str, str]]] = {}
+        for node, pins in self.node_pads.items():
+            name = self.node_label.get(node) or f"$NODE{node}"
+            kept = {p for p in pins if p not in self.sampling_only}
+            if kept:
+                nets.setdefault(name, set()).update(kept)
+        return NetGraph(nets={k: frozenset(v) for k, v in nets.items()}, source=source)
+
+
+# ---------------------------------------------------------------------------
+# 画图
+# ---------------------------------------------------------------------------
+
+def _rotated_rect(x: float, y: float, w: float, h: float, rot_deg: float) -> list[tuple[float, float]]:
+    a = np.deg2rad(rot_deg)
+    ca, sa = float(np.cos(a)), float(np.sin(a))
+    pts = []
+    for dx, dy in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)):
+        pts.append((x + dx * ca - dy * sa, y + dx * sa + dy * ca))
+    return pts
+
+
+def _regular_polygon(x: float, y: float, d: float, vertices: int, rot_deg: float) -> list[tuple[float, float]]:
+    n = max(3, int(vertices or 3))
+    r = d / 2.0
+    base = np.deg2rad(rot_deg)
+    return [
+        (x + r * float(np.cos(base + 2 * np.pi * i / n)), y + r * float(np.sin(base + 2 * np.pi * i / n)))
+        for i in range(n)
+    ]
+
+
+def _draw_feature(draw: ImageDraw.ImageDraw, tr: Transform, feat, value: int) -> None:
+    if isinstance(feat, Flash):
+        if feat.shape == "circle":
+            x0, y0, x1, y1 = tr.bbox_px(feat.x - feat.w / 2, feat.y - feat.h / 2, feat.x + feat.w / 2, feat.y + feat.h / 2)
+            draw.ellipse((x0, y0, x1, y1), fill=value)
+        elif feat.shape == "rect":
+            pts = [tr.to_px(px, py) for px, py in _rotated_rect(feat.x, feat.y, feat.w, feat.h, feat.rotation)]
+            draw.polygon(pts, fill=value)
+        elif feat.shape == "obround":
+            # 长圆：两端圆 + 中间矩形（按长边方向近似）
+            if feat.w >= feat.h:
+                r = feat.h / 2
+                a, b, c, e = tr.bbox_px(
+                    feat.x - feat.w / 2 + r, feat.y - r, feat.x + feat.w / 2 - r, feat.y + r
+                )
+                draw.rectangle((a, b, c, e), fill=value)
+                for cx in (feat.x - feat.w / 2 + r, feat.x + feat.w / 2 - r):
+                    a, b, c, e = tr.bbox_px(cx - r, feat.y - r, cx + r, feat.y + r)
+                    draw.ellipse((a, b, c, e), fill=value)
+            else:
+                r = feat.w / 2
+                a, b, c, e = tr.bbox_px(
+                    feat.x - r, feat.y - feat.h / 2 + r, feat.x + r, feat.y + feat.h / 2 - r
+                )
+                draw.rectangle((a, b, c, e), fill=value)
+                for cy in (feat.y - feat.h / 2 + r, feat.y + feat.h / 2 - r):
+                    a, b, c, e = tr.bbox_px(feat.x - r, cy - r, feat.x + r, cy + r)
+                    draw.ellipse((a, b, c, e), fill=value)
+        else:  # polygon / 未知按外接圆
+            pts = [tr.to_px(px, py) for px, py in _regular_polygon(feat.x, feat.y, max(feat.w, feat.h), 8, feat.rotation)]
+            draw.polygon(pts, fill=value)
+        return
+
+    if isinstance(feat, Draw):
+        p0 = tr.to_px(feat.x1, feat.y1)
+        p1 = tr.to_px(feat.x2, feat.y2)
+        wpx = max(1, int(round(feat.width / tr.res)))
+        draw.line((p0[0], p0[1], p1[0], p1[1]), fill=value, width=wpx)
+        r = feat.width / 2
+        for cx, cy in ((feat.x1, feat.y1), (feat.x2, feat.y2)):
+            a, b, c, d = tr.bbox_px(cx - r, cy - r, cx + r, cy + r)
+            draw.ellipse((a, b, c, d), fill=value)
+        return
+
+    if isinstance(feat, Region):
+        pts = [tr.to_px(px, py) for px, py in feat.points]
+        if len(pts) >= 3:
+            draw.polygon(pts, fill=value)
+            # 挖空按相反极性扣掉：铺铜给焊盘留的隔离带
+            for hole in getattr(feat, "holes", ()) or ():
+                if len(hole) < 3:
+                    continue
+                hpts = [tr.to_px(px, py) for px, py in hole]
+                draw.polygon(hpts, fill=0 if value else 255)
+        return
+
+
+def rasterize(image: GerberImage, tr: Transform, *, include_regions: bool = True) -> tuple[np.ndarray, list[str]]:
+    img = Image.new("L", (tr.width, tr.height), 0)
+    d = ImageDraw.Draw(img)
+    warnings: list[str] = list(image.warnings)
+    # 必须按文件顺序画：铺铜（LPD）之后出现的挖空（LPC）要能把铜扣掉；
+    # 按类型分组画会让所有挖空先/后于铺铜生效，隔离带被填实 → 假短路。
+    sequence = list(getattr(image, "sequence", []) or [])
+    typed = list(image.flashes) + list(image.draws) + list(image.regions)
+    if sequence:
+        # sequence 记录解析时的文件顺序；变异/编辑会直接改 typed 列表（删、增、换对象），
+        # 这里按对象身份对齐：sequence 里已被删掉的图元不再绘制，新增的补到最后。
+        typed_ids = {id(f) for f in typed}
+        seq_ids = {id(f) for f in sequence}
+        feats = [f for f in sequence if id(f) in typed_ids] + [f for f in typed if id(f) not in seq_ids]
+    else:
+        feats = typed
+    for feat in feats:
+        if not include_regions and isinstance(feat, Region):
+            continue
+        _draw_feature(d, tr, feat, 255 if feat.dark else 0)
+    return np.asarray(img, dtype=np.uint8) > 127, warnings
+
+
+# ---------------------------------------------------------------------------
+# 连通域（行游程 + 并查集）
+# ---------------------------------------------------------------------------
+
+class _UnionFind:
+    def __init__(self) -> None:
+        self.parent: list[int] = []
+
+    def add(self) -> int:
+        self.parent.append(len(self.parent))
+        return len(self.parent) - 1
+
+    def find(self, x: int) -> int:
+        root = x
+        while self.parent[root] != root:
+            root = self.parent[root]
+        while self.parent[x] != root:
+            self.parent[x], x = root, self.parent[x]
+        return root
+
+    def union(self, a: int, b: int) -> None:
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.parent[max(ra, rb)] = min(ra, rb)
+
+
+def label_components(mask: np.ndarray) -> tuple[np.ndarray, int]:
+    """8 邻域连通域标记。返回 (labels, 连通域个数)，labels 中 0 为背景。"""
+    h, w = mask.shape
+    out = np.zeros((h, w), dtype=np.int32)
+    if not mask.any():
+        return out, 0
+    uf = _UnionFind()
+    prev_runs: list[tuple[int, int, int]] = []  # (start, end_exclusive, temp_label)
+    for y in range(h):
+        row = mask[y]
+        if not row.any():
+            prev_runs = []
+            continue
+        padded = np.empty(w + 2, dtype=np.int8)
+        padded[0] = 0
+        padded[-1] = 0
+        padded[1:-1] = row.astype(np.int8)
+        diff = np.diff(padded)
+        starts = np.flatnonzero(diff == 1)
+        ends = np.flatnonzero(diff == -1)
+        cur_runs: list[tuple[int, int, int]] = []
+        for s, e in zip(starts.tolist(), ends.tolist()):
+            lbl = uf.add()
+            cur_runs.append((s, e, lbl))
+        # 与上一行重叠（8 邻域：区间 [s-1, e+1) 相交）
+        i = j = 0
+        while i < len(cur_runs) and j < len(prev_runs):
+            cs, ce, cl = cur_runs[i]
+            ps, pe, pl = prev_runs[j]
+            if cs < pe + 1 and ps < ce + 1:
+                uf.union(cl, pl)
+            if ce < pe:
+                i += 1
+            else:
+                j += 1
+        prev_runs = cur_runs
+        for s, e, lbl in cur_runs:
+            out[y, s:e] = lbl + 1  # 0 留给背景
+    # 压缩标签：先求每个临时标签的根，再按根分配连续 id
+    unique = np.unique(out)
+    max_id = int(unique.max())
+    root_map = np.zeros(max_id + 1, dtype=np.int32)
+    for u in unique:
+        if u:
+            root_map[u] = uf.find(int(u) - 1) + 1
+    mapping = np.zeros(max_id + 1, dtype=np.int32)
+    next_id = 0
+    for u in unique:
+        if not u:
+            continue
+        root = int(root_map[u])
+        if mapping[root] == 0:
+            next_id += 1
+            mapping[root] = next_id
+    return mapping[root_map[out]], next_id
+
+
+def _sample_label(labels: np.ndarray, tr: Transform, x: float, y: float, radius_mm: float) -> int:
+    """在 (x,y) 周围采样，返回出现次数最多的非零标签；没有铜返回 0。"""
+    px, py = tr.to_px(x, y)
+    rpx = max(1, int(round(radius_mm / tr.res)))
+    cx, cy = int(round(px)), int(round(py))
+    x0, x1 = max(0, cx - rpx), min(tr.width, cx + rpx + 1)
+    y0, y1 = max(0, cy - rpx), min(tr.height, cy + rpx + 1)
+    if x0 >= x1 or y0 >= y1:
+        return 0
+    window = labels[y0:y1, x0:x1].ravel()
+    window = window[window > 0]
+    if window.size == 0:
+        return 0
+    vals, counts = np.unique(window, return_counts=True)
+    return int(vals[int(np.argmax(counts))])
+
+
+# ---------------------------------------------------------------------------
+# 连通性主流程
+# ---------------------------------------------------------------------------
+
+def _copper_images(images: dict[str, GerberImage]) -> dict[str, GerberImage]:
+    out = {k: v for k, v in images.items() if k in COPPER_LAYER_ORDER}
+    if TOP not in out or BOTTOM not in out:
+        raise ValueError(f"缺少 top/bottom 铜层，实际层：{sorted(images)}")
+    return out
+
+
+def _board_bounds(images: dict[str, GerberImage], drills: list[DrillFile], pads: PadTable) -> tuple[float, float, float, float]:
+    xs: list[float] = []
+    ys: list[float] = []
+    for img in images.values():
+        b = img.bounds()
+        if b:
+            xs.extend((b[0], b[2]))
+            ys.extend((b[1], b[3]))
+    for d in drills:
+        for h in d.holes:
+            xs.append(h.x)
+            ys.append(h.y)
+    for p in pads.pads:
+        xs.extend((p.x - p.w / 2, p.x + p.w / 2))
+        ys.extend((p.y - p.h / 2, p.y + p.h / 2))
+    if not xs or not ys:
+        raise ValueError("无法确定板框：没有铜/钻孔/焊盘几何")
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _pad_layer_geometry(
+    rasters: dict[str, LayerRaster],
+    tr: Transform,
+    pad: Pad,
+    layers: list[str],
+) -> list[tuple[str, float, float, float]]:
+    """逐层算焊盘占位区域内的铜覆盖率与铜中心偏移（mm）。
+
+    覆盖率能抓住"焊盘漏画/只画了一半"；偏移能抓住"某一层对位偏了"——
+    这两种缺陷不改变网络连通性，但对焊接是致命的。必须逐层算：
+    多层焊盘（插件/过孔）如果只看合并后的铜，单层偏移会被另一层盖住。
+    """
+    if not pad.w or not pad.h:
+        return []
+    half = max(pad.w, pad.h) / 2.0
+    x0, y0, x1, y1 = tr.bbox_px(pad.x - half, pad.y - half, pad.x + half, pad.y + half)
+    x0, y0, x1, y1 = int(round(x0)), int(round(y0)), int(round(x1)), int(round(y1))
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(tr.width, x1), min(tr.height, y1)
+    if x1 <= x0 or y1 <= y0:
+        return []
+    img = Image.new("L", (x1 - x0, y1 - y0), 0)
+    draw = ImageDraw.Draw(img)
+    if abs(pad.w - pad.h) <= 1e-6:
+        cx, cy = tr.to_px(pad.x, pad.y)
+        r = (pad.w / 2.0) / tr.res
+        draw.ellipse((cx - x0 - r, cy - y0 - r, cx - x0 + r, cy - y0 + r), fill=1)
+    else:
+        pts = [tr.to_px(px, py) for px, py in _rotated_rect(pad.x, pad.y, pad.w, pad.h, pad.rotation)]
+        draw.polygon([(px - x0, py - y0) for px, py in pts], fill=1)
+    pad_mask = np.array(img, dtype=bool)
+    total = int(pad_mask.sum())
+    if total == 0:
+        return []
+    cx_px, cy_px = tr.to_px(pad.x, pad.y)
+    out: list[tuple[str, float, float, float]] = []
+    for name in layers:
+        copper = rasters[name].mask[y0:y1, x0:x1].astype(bool)
+        both = pad_mask & copper
+        cover = float(both.sum()) / total
+        if both.any():
+            ys, xs = np.nonzero(both)
+            dx = (float(xs.mean()) + x0 - cx_px) * tr.res
+            dy = (float(ys.mean()) + y0 - cy_px) * tr.res
+        else:
+            dx = dy = 0.0
+        out.append((name, cover, dx, dy))
+    return out
+
+
+def _point_in_ring(pt: tuple[float, float], ring: tuple[tuple[float, float], ...]) -> bool:
+    """射线法：点是否在多边形轮廓内。"""
+    x, y = pt
+    inside = False
+    n = len(ring)
+    for i in range(n):
+        x1, y1 = ring[i]
+        x2, y2 = ring[(i + 1) % n]
+        if (y1 > y) != (y2 > y):
+            xin = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if x < xin:
+                inside = not inside
+    return inside
+
+
+def _point_in_region(x: float, y: float, region: Region) -> bool:
+    """点是否落在区域里（外轮廓内且不在挖空里）。"""
+    if not _point_in_ring((x, y), region.points):
+        return False
+    for hole in getattr(region, "holes", ()) or ():
+        if len(hole) >= 3 and _point_in_ring((x, y), hole):
+            return False
+    return True
+
+
+def _is_unknown_net(name: str) -> bool:
+    n = (name or "").strip().lower()
+    return n in {"", "nc", "n/c", "no_connect", "no-connect", "unnamed", "unknown"}
+
+
+def _pad_overlaps_region(pad: Pad, region: Region, resolution: float) -> bool:
+    """焊盘是否与该区域有实际重叠（中心 + 四周采样点，容忍较小的中心偏移）。"""
+    step = max(resolution, 0.05)
+    dx = min(step, (pad.w or 0.0) * 0.4)
+    dy = min(step, (pad.h or 0.0) * 0.4)
+    points = [(pad.x, pad.y), (pad.x + dx, pad.y), (pad.x - dx, pad.y), (pad.x, pad.y + dy), (pad.x, pad.y - dy)]
+    return any(_point_in_region(x, y, region) for x, y in points)
+
+
+def _pad_flash_geometry(
+    images: dict[str, GerberImage], pad: Pad, layers: list[str]
+) -> list[tuple[str, float, float, float]]:
+    """按"最近焊盘闪光"衡量覆盖与偏移，返回 [(层, 覆盖率, dx_mm, dy_mm)]。
+
+    只认闪光（D03 画出来的焊盘），不认走线/铺铜：走线经过焊盘中心并不代表
+    焊盘被正确画出，真正能证明"这个焊盘在图纸上存在"的是闪光本身。
+    """
+    out: list[tuple[str, float, float, float]] = []
+    # 搜索半径：要容得下"整层对位偏差"（实测 0.2mm 量级），又不能大到把相邻焊盘的
+    # 闪光认成自己的（0.5mm 间距的 QFN 上会直接把偏移算成半脚距）。
+    tol = max(0.3, 0.6 * min(pad.w or 0.0, pad.h or 0.0))
+    for name in layers:
+        image = images.get(name)
+        if image is None:
+            continue
+        best = None
+        best_key = None
+        for flash in image.flashes:
+            if not flash.dark:
+                continue
+            d = math.hypot(flash.x - pad.x, flash.y - pad.y)
+            if d > tol:
+                continue
+            area = (flash.w or 0.0) * (flash.h or 0.0)
+            # 同一位置可能既有大焊盘闪光、也有散热孔/过孔小闪光：取面积最大的那个
+            key = (area, -d)
+            if best_key is None or key > best_key:
+                best, best_key = flash, key
+        if best is None:
+            # 该层连一个接近的闪光都没有：记 0 覆盖率，让"漏画焊盘"能被判出来
+            out.append((name, 0.0, 0.0, 0.0))
+            continue
+        area_pad = (pad.w or 0.0) * (pad.h or 0.0)
+        area_flash = (best.w or 0.0) * (best.h or 0.0)
+        cover = 1.0 if area_pad <= 0 else (min(1.0, area_flash / area_pad) if area_flash else 0.0)
+        out.append((name, cover, best.x - pad.x, best.y - pad.y))
+    return out
+
+
+def build_connectivity(
+    images: dict[str, GerberImage],
+    drills: list[DrillFile],
+    pads: PadTable,
+    config: RasterConfig | None = None,
+) -> ArtworkConnectivity:
+    cfg = config or RasterConfig()
+    copper = _copper_images(images)
+    order = [name for name in COPPER_LAYER_ORDER if name in copper]
+    min_x, min_y, max_x, max_y = _board_bounds(copper, drills, pads)
+    min_x -= cfg.margin_mm
+    min_y -= cfg.margin_mm
+    width = int(np.ceil((max_x - min_x + 2 * cfg.margin_mm) / cfg.resolution_mm)) + 1
+    height = int(np.ceil((max_y - min_y + 2 * cfg.margin_mm) / cfg.resolution_mm)) + 1
+    width = min(width, 20000)
+    height = min(height, 20000)
+    tr = Transform(min_x=min_x, min_y=min_y, res=cfg.resolution_mm, width=width, height=height)
+
+    result = ArtworkConnectivity(pads=pads)
+    rasters: dict[str, LayerRaster] = {}
+    pours: dict[str, list] = {}
+    for name in order:
+        # 铺铜区域不直接进栅格：大块铺铜的隔离带/热焊盘在导出文件里写法各异，
+        # 直接按多边形填色容易把本该隔离的网络连起来（假短路）。这里先把
+        # 走线+焊盘画出来做几何连通性，铺铜再按"归属网络"单独合并。
+        mask, warns = rasterize(copper[name], tr, include_regions=False)
+        labels, count = label_components(mask)
+        rasters[name] = LayerRaster(layer=name, mask=mask, labels=labels, transform=tr, region_count=count, warnings=warns)
+        result.layer_regions[name] = count
+        result.masks[name] = mask
+        result.labels[name] = labels
+        result.warnings.extend(f"{name}: {w}" for w in warns)
+        pours[name] = [r for r in copper[name].regions if r.dark]
+    result.transform = tr
+
+    # 全局节点：每层标签加偏移
+    offsets: dict[str, int] = {}
+    total = 0
+    for name in order:
+        offsets[name] = total
+        total += rasters[name].region_count + 1  # label 0 也占位，便于直接用 label 当索引
+    uf = _UnionFind()
+    for _ in range(total):
+        uf.add()
+
+    def node(layer: str, label: int) -> int:
+        return offsets[layer] + label
+
+    # 铺铜：按"它盖住的焊盘多数网络"归属，作为一个虚拟节点参与连通性。
+    # 隔离带/热焊盘在导出文件里的写法随软件版本变化，按多边形填色容易假短路；
+    # 按归属网络合并既能保住"同一网络靠铺铜连通"的事实，又不会把别的网络连进来。
+    pour_regions: dict[str, list[tuple[int, Region]]] = {name: [] for name in order}
+    pour_net: dict[int, str | None] = {}
+    for name in order:
+        for region in pours[name]:
+            pid = uf.add()
+            inside = [
+                p
+                for p in pads.pads
+                if name in _pad_layers(p, order) and _point_in_region(p.x, p.y, region)
+            ]
+            nets = [p.net for p in inside if p.net and not _is_unknown_net(p.net)]
+            pour_net[pid] = max(set(nets), key=nets.count) if nets else None
+            pour_regions[name].append((pid, region))
+
+    # 通孔把各层连通域并起来；落在铺铜里的孔把铺铜节点也连上（同网络才连）
+    for drill in drills:
+        for h in drill.holes:
+            if not h.plated:
+                continue
+            radius = max(cfg.resolution_mm, h.diameter / 4.0)
+            hits = []
+            for name in order:
+                lbl = _sample_label(rasters[name].labels, tr, h.x, h.y, radius)
+                if lbl > 0:
+                    hits.append(node(name, lbl))
+            hole_pours = [
+                pid
+                for name in order
+                for pid, region in pour_regions[name]
+                if _point_in_region(h.x, h.y, region)
+            ]
+            if hole_pours and len({pour_net.get(pid) for pid in hole_pours}) <= 1:
+                hits.extend(hole_pours)
+            for other in hits[1:]:
+                uf.union(hits[0], other)
+
+    # 焊盘落在哪些层：只记录"落在哪个节点"，不在这里把多层并起来。
+    # 层间导通只由金属化孔负责——这正是能抓住漏孔/孔偏的关键。
+    for pad in pads.pads:
+        radius = cfg.pad_sample_radius_mm or max(0.08, min(pad.w, pad.h) / 4.0 if pad.w and pad.h else 0.08)
+        layers = _pad_layers(pad, order)
+        hits: list[int] = []
+        for name in layers:
+            lbl = _sample_label(rasters[name].labels, tr, pad.x, pad.y, radius)
+            if lbl > 0:
+                hits.append(node(name, lbl))
+        # 铺铜归属：焊盘与本网络铺铜重叠时，物理上就是连在一起的（热焊盘/连接筋），
+        # 把焊盘节点和铺铜节点并起来，否则同一网络的焊盘会被判成开路。
+        pour_owner: int | None = None
+        for name in layers:
+            for pid, region in pour_regions[name]:
+                if pad.net and pour_net.get(pid) not in (None, pad.net):
+                    continue
+                if _pad_overlaps_region(pad, region, cfg.resolution_mm):
+                    pour_owner = pid
+                    break
+            if pour_owner is not None:
+                break
+        if not hits:
+            # 焊盘整个坐在铺铜里：归属该铺铜，不算"没有铜"
+            if pour_owner is not None:
+                hits = [pour_owner]
+                result.pad_pour.add(pad.key)
+            else:
+                result.warnings.append(
+                    f"焊盘 {pad.refdes}.{pad.pin}（{pad.net}）在 artwork 上没有采样到铜：{pad.x:.3f},{pad.y:.3f}"
+                )
+                continue
+        elif pour_owner is not None:
+            # 焊盘与本网络铺铜重叠：物理上连在一起（热焊盘/连接筋），并成一个节点
+            for hit in hits:
+                uf.union(hit, pour_owner)
+            hits.append(pour_owner)
+            result.pad_pour.add(pad.key)
+        # 覆盖率与铜中心偏移：按"最近的焊盘闪光"衡量，抓漏焊盘、局部断颈、单层对位偏差
+        details = _pad_flash_geometry(copper, pad, layers)
+        if details:
+            result.pad_layer_geometry[pad.key] = {
+                name: (round(cover, 3), round(dx, 3), round(dy, 3)) for name, cover, dx, dy in details
+            }
+            result.pad_coverage[pad.key] = round(min(d[1] for d in details), 3)
+            worst = max(details, key=lambda d: (d[2] * d[2] + d[3] * d[3]) ** 0.5)
+            result.pad_offset[pad.key] = (round(worst[2], 3), round(worst[3], 3))
+            result.pad_offset_layer[pad.key] = worst[0]
+        result.pad_nodes[pad.key] = hits
+        gid = uf.find(hits[0])
+        result.pad_node[pad.key] = gid
+        result.node_pads.setdefault(gid, set()).add(pad.key)
+        for gid2 in hits[1:]:
+            result.node_pads.setdefault(uf.find(gid2), set()).add(pad.key)
+        if (pad.refdes or "").upper().startswith("VIA"):
+            result.sampling_only.add(pad.key)
+
+    # 合并后重新归并节点（find 可能变化）
+    merged: dict[int, set[tuple[str, str]]] = {}
+    for pin, gids in result.pad_nodes.items():
+        for gid in gids:
+            merged.setdefault(uf.find(gid), set()).add(pin)
+    result.node_pads = merged
+    result.pad_node = {pin: uf.find(gids[0]) for pin, gids in result.pad_nodes.items()}
+    result.pad_nodes = {pin: sorted({uf.find(g) for g in gids}) for pin, gids in result.pad_nodes.items()}
+
+    # 给节点起一个人类可读的名字：该节点上焊盘的共同网络名，冲突则标 SHORT
+    by_pin = pads.by_pin()
+    for gid, pins in result.node_pads.items():
+        names = {by_pin[p].net for p in pins if p in by_pin and by_pin[p].net}
+        if len(names) == 1:
+            result.node_label[gid] = next(iter(names))
+        elif len(names) > 1:
+            result.node_label[gid] = "SHORT(" + "+".join(sorted(names)) + ")"
+        else:
+            result.node_label[gid] = f"$NODE{gid}"
+
+    result.stats = {
+        "resolution_mm": cfg.resolution_mm,
+        "grid": [width, height],
+        "layers": {name: rasters[name].region_count for name in order},
+        "pads": len(pads.pads),
+        "pads_with_copper": len(result.pad_node),
+        "nodes": len(result.node_pads),
+        "holes": sum(len(d.holes) for d in drills),
+    }
+    return result
+
+
+def _pad_layers(pad: Pad, order: list[str]) -> list[str]:
+    side = (pad.side or UNKNOWN).lower()
+    if side == TOP:
+        return [TOP]
+    if side == BOTTOM:
+        return [BOTTOM]
+    if side == THROUGH:
+        return order
+    # 未知：按焊盘是否金属化判断；SMD 默认顶层
+    return order if pad.plated else [TOP]

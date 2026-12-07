@@ -1,0 +1,180 @@
+"""证据报告：把判定渲染成可复核的 JSON / Markdown / HTML。"""
+from __future__ import annotations
+
+import html
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .models import SEVERITY_ORDER, Report
+
+SEVERITY_LABEL = {
+    "blocker": "阻断",
+    "error": "错误",
+    "warn": "警告",
+    "info": "提示",
+}
+
+
+def _sorted_findings(report: Report):
+    return sorted(report.findings, key=lambda f: (-SEVERITY_ORDER.get(f.severity, 0), f.code, f.refdes, f.pin))
+
+
+def render_markdown(report: Report) -> str:
+    lines: list[str] = []
+    counts = report.counts()
+    lines.append(f"# 投板签核报告：{report.project}")
+    lines.append("")
+    lines.append(f"- 结论：**{report.verdict}**")
+    lines.append(f"- 生成时间：{report.generated_at}")
+    lines.append(
+        "- 问题统计："
+        + "，".join(f"{SEVERITY_LABEL.get(k, k)} {v}" for k, v in sorted(counts.items(), key=lambda kv: -SEVERITY_ORDER.get(kv[0], 0)))
+        if counts
+        else "- 问题统计：无"
+    )
+    lines.append("")
+    if report.stats:
+        lines.append("## 输入与规模")
+        lines.append("")
+        lines.append("| 项 | 值 |")
+        lines.append("|---|---|")
+        for key, value in report.stats.items():
+            if isinstance(value, (dict, list)):
+                value = json.dumps(value, ensure_ascii=False)
+            lines.append(f"| {key} | {value} |")
+        lines.append("")
+
+    lines.append("## 判定明细")
+    lines.append("")
+    findings = _sorted_findings(report)
+    if not findings:
+        lines.append("没有发现问题。")
+    else:
+        lines.append("| 级别 | 代码 | 网络 | 位号 | 引脚 | 坐标(mm) | 层 | 说明 | 期望 | 实际 |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|")
+        for f in findings:
+            coord = f"{f.x:.3f}, {f.y:.3f}" if f.x is not None and f.y is not None else ""
+            lines.append(
+                "| "
+                + " | ".join(
+                    [
+                        SEVERITY_LABEL.get(f.severity, f.severity),
+                        f.code,
+                        f.net,
+                        f.refdes,
+                        f.pin,
+                        coord,
+                        f.layer,
+                        f.message.replace("|", "\\|"),
+                        f.expected.replace("|", "\\|"),
+                        f.actual.replace("|", "\\|"),
+                    ]
+                )
+                + " |"
+            )
+    lines.append("")
+
+    if report.inputs:
+        lines.append("## 输入文件（SHA256）")
+        lines.append("")
+        lines.append("| 文件 | 大小 | SHA256 |")
+        lines.append("|---|---|---|")
+        for name, meta in report.inputs.items():
+            if isinstance(meta, dict):
+                lines.append(f"| {name} | {meta.get('size', '')} | `{meta.get('sha256', '')}` |")
+            else:
+                lines.append(f"| {name} |  | `{meta}` |")
+        lines.append("")
+
+    lines.append("## 边界说明")
+    lines.append("")
+    lines.append("- 本报告校验的是“制造文件与设计源是否一致”，不替代嘉立创官方 DRC/ERC，也不做电气性能签核。")
+    lines.append("- 栅格连通性分辨率默认 0.05mm；小于该尺度的毛刺/残铜可能落在判定边界，报告中会标注。")
+    lines.append("- 短路/开路判定基于铜几何与钻孔，不包含阻抗、回流、EMC 等电气结论。")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_html(report: Report) -> str:
+    counts = report.counts()
+    rows = []
+    for f in _sorted_findings(report):
+        coord = f"{f.x:.3f}, {f.y:.3f}" if f.x is not None and f.y is not None else ""
+        rows.append(
+            "<tr class='{sev}'><td>{sev}</td><td>{code}</td><td>{net}</td><td>{ref}</td><td>{pin}</td>"
+            "<td>{coord}</td><td>{layer}</td><td>{msg}</td><td>{exp}</td><td>{act}</td></tr>".format(
+                sev=html.escape(f.severity),
+                code=html.escape(f.code),
+                net=html.escape(f.net),
+                ref=html.escape(f.refdes),
+                pin=html.escape(f.pin),
+                coord=html.escape(coord),
+                layer=html.escape(f.layer),
+                msg=html.escape(f.message),
+                exp=html.escape(f.expected),
+                act=html.escape(f.actual),
+            )
+        )
+    stat_rows = "".join(
+        f"<tr><td>{html.escape(str(k))}</td><td>{html.escape(json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else str(v))}</td></tr>"
+        for k, v in report.stats.items()
+    )
+    input_rows = "".join(
+        f"<tr><td>{html.escape(str(k))}</td><td>{html.escape(str(v.get('size', '')) if isinstance(v, dict) else '')}</td>"
+        f"<td><code>{html.escape(str(v.get('sha256', '')) if isinstance(v, dict) else str(v))}</code></td></tr>"
+        for k, v in report.inputs.items()
+    )
+    badge = {"PASS": "#1a7f37", "PASS_WITH_WARNINGS": "#9a6700", "FAIL": "#cf222e"}.get(report.verdict, "#57606a")
+    return f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>投板签核报告</title>
+<style>
+body{{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:24px;color:#1f2328}}
+h1{{font-size:20px}} .badge{{display:inline-block;padding:2px 10px;border-radius:12px;color:#fff;background:{badge};font-weight:600}}
+table{{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}}
+th,td{{border:1px solid #d0d7de;padding:6px 8px;text-align:left;vertical-align:top}}
+th{{background:#f6f8fa}} tr.blocker td,tr.error td{{background:#fff1f0}} tr.warn td{{background:#fffbe6}}
+code{{font-size:12px}} .meta{{color:#57606a;font-size:13px}}
+</style></head><body>
+<h1>投板签核报告：{html.escape(report.project)}</h1>
+<p><span class="badge">{html.escape(report.verdict)}</span></p>
+<p class="meta">生成时间：{html.escape(report.generated_at)}　问题：{html.escape(json.dumps(counts, ensure_ascii=False))}</p>
+<h2>输入与规模</h2><table><tr><th>项</th><th>值</th></tr>{stat_rows}</table>
+<h2>判定明细</h2>
+<table><tr><th>级别</th><th>代码</th><th>网络</th><th>位号</th><th>引脚</th><th>坐标(mm)</th><th>层</th><th>说明</th><th>期望</th><th>实际</th></tr>
+{''.join(rows) if rows else '<tr><td colspan="10">没有发现问题。</td></tr>'}
+</table>
+<h2>输入文件（SHA256）</h2><table><tr><th>文件</th><th>大小</th><th>SHA256</th></tr>{input_rows}</table>
+<h2>边界说明</h2>
+<ul><li>本报告校验制造文件与设计源的一致性，不替代嘉立创官方 DRC/ERC。</li>
+<li>栅格连通性默认 0.05mm；更小尺度的毛刺可能落在判定边界。</li>
+<li>不包含阻抗、回流、EMC 等电气结论。</li></ul>
+</body></html>"""
+
+
+def write_reports(report: Report, out_dir: str | Path, *, extra: dict | None = None) -> dict[str, str]:
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    if not report.generated_at:
+        report.generated_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    payload = {
+        "tool": "tapeout-signoff",
+        "version": "0.1.0",
+        "project": report.project,
+        "verdict": report.verdict,
+        "generated_at": report.generated_at,
+        "counts": report.counts(),
+        "warnings": list(report.warnings),
+        "stats": report.stats,
+        "inputs": report.inputs,
+        "findings": [f.as_dict() for f in _sorted_findings(report)],
+    }
+    if extra:
+        payload.update(extra)
+    json_path = out / "report.json"
+    md_path = out / "report.md"
+    html_path = out / "index.html"
+    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    md_path.write_text(render_markdown(report), encoding="utf-8")
+    html_path.write_text(render_html(report), encoding="utf-8")
+    return {"json": str(json_path), "md": str(md_path), "html": str(html_path)}
