@@ -78,6 +78,15 @@ crops: ...\report\crops
 
 ## 4. 怎么读报告
 
+以注入了一条桥连（不该有的短路）的 CH224K 为例，`index.html` 打开后是这样——顶部是结论徽标与输入规模：
+
+![HTML 报告顶部](assets/report-html.png)
+
+往下拉是「判定明细」和「问题定位图」，每条 blocker/error 一张放大图，图上带焊盘网络着色与位号：
+
+![问题定位图](assets/report-crops.png)
+
+
 ### 4.1 先看结论
 
 | 结论 | 含义 | 你该做什么 |

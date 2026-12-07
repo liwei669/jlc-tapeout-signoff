@@ -346,6 +346,10 @@ Report artifacts written by `check`:
 | `board.png` | Board evidence image: top red, bottom blue, both purple; pads with copper green, without copper grey, findings red rings |
 | `crops/` | Zoomed locator image per blocker/error: 3 mm window centred on the finding, 4x the native grid, crosshair and red ring, pad centres coloured by same/different net and labelled with refdes.pin; embedded in `index.html` |
 
+An `index.html` report (FAIL after injecting a bridge) looks like this — findings table followed by one locator image per finding:
+
+![HTML report: findings table and locator images](docs/assets/report-crops.png)
+
 ## 10. MCP server
 
 `signoff_mcp.py` exposes a local stdio MCP server named `tapeout-signoff`, so MCP-capable hosts (Claude Code, Cursor, ...) can call tape-out sign-off directly.

@@ -352,6 +352,10 @@ python -m signoff --help
 | `board.png` | 板面证据图：顶层红、底层蓝、双层紫；焊盘有铜绿圈、缺铜灰叉、问题红环 |
 | `crops/` | 每条 blocker/error 的放大定位图：以问题点为中心取 3mm 窗口、按原始栅格 4 倍放大，标十字与红圈，焊盘点按同网络/异网络着色并标位号引脚；`index.html` 内嵌展示 |
 
+`index.html` 打开后长这样（注入桥连的 FAIL 报告），判定明细下面是逐条问题定位图：
+
+![HTML 报告：判定明细与问题定位图](docs/assets/report-crops.png)
+
 ## 10. MCP 服务
 
 `signoff_mcp.py` 提供本机 stdio MCP 服务，服务名 `tapeout-signoff`，让支持 MCP 的宿主（Claude Code、Cursor 等）直接调用投板签核。
