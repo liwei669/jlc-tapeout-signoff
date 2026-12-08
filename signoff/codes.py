@@ -1,0 +1,221 @@
+"""投板签核问题代码的解释表。
+
+CLI 的 `python -m signoff explain` 与 MCP 的 `signoff_explain_codes` 共用这一份数据，
+避免两处文案漂移。code 是稳定契约，文档可以改，code 不改。
+"""
+from __future__ import annotations
+
+
+SEVERITY_LABELS: dict[str, str] = {
+    "blocker": "阻断",
+    "error": "错误",
+    "warn": "警告",
+    "info": "提示"
+}
+
+VERDICT_LABELS: dict[str, str] = {
+    "PASS": "通过：没有 blocking/error/warn 级问题",
+    "PASS_WITH_WARNINGS": "有条件通过：只有警告，需人工确认",
+    "FAIL": "不通过：存在 error 或 blocker，不能直接投板",
+    "UNKNOWN": "结论未知：签核流程自身异常，结果不可用"
+}
+
+SIGNOFF_CODES: dict[str, dict[str, str]] = {
+    "S1_S2_PIN_MISSING": {
+        "category": "网表一致性",
+        "severity": "error",
+        "meaning": "原理图（S1）里有这个引脚，PCB 焊盘数据（S2）里找不到，原理图与 PCB 不同步。",
+        "hint": "确认原理图与 PCB 是同一版；核对器件符号引脚号与 PCB 封装焊盘号。"
+    },
+    "S1_S2_PIN_EXTRA": {
+        "category": "网表一致性",
+        "severity": "error",
+        "meaning": "PCB 焊盘数据（S2）里有这个引脚，原理图网表（S1）里没有。",
+        "hint": "确认该焊盘是否被误当成器件引脚（测试点/定位孔），或 PCB 改版后原理图未同步。"
+    },
+    "PAD_COORD_MISMATCH": {
+        "category": "焊盘与坐标",
+        "severity": "error",
+        "meaning": "同一焊盘在 IPC-356 与 PCB 数据中的坐标相差超过 0.05mm，导出链路坐标不一致。",
+        "hint": "检查封装原点、坐标单位（mil 与 mm 混用最常见）和导出器版本。"
+    },
+    "ARTWORK_PAD_NO_COPPER": {
+        "category": "artwork 物理连通",
+        "severity": "error",
+        "meaning": "焊盘在对应 Gerber 层上没有采样到铜：漏画焊盘，或整层偏出焊盘位置。",
+        "hint": "核对该层 Gerber 中焊盘是否有闪光/铺铜，确认焊盘是否被误删。"
+    },
+    "ARTWORK_OPEN": {
+        "category": "artwork 物理连通",
+        "severity": "error",
+        "meaning": "同一焊盘的各层落在互不连通的铜岛上，或同一网络在 artwork 上分裂成多块：开路。",
+        "hint": "检查金属化孔是否把层连通，以及该网络在 Gerber 里是否断线。"
+    },
+    "ARTWORK_SHORT": {
+        "category": "artwork 物理连通",
+        "severity": "blocker",
+        "meaning": "artwork 上不同网络连成了同一块铜：短路，必须先修再投板。",
+        "hint": "定位同铜区上的多个网络，检查铺铜/走线是否误连。"
+    },
+    "ARTWORK_PAD_INCOMPLETE": {
+        "category": "artwork 物理连通",
+        "severity": "error",
+        "meaning": "焊盘自身没有闪光，或有效铜覆盖率低于 25%：漏画焊盘、焊盘被裁，或整层偏出焊盘位置。",
+        "hint": "对照 IPC 坐标看该焊盘位置有没有闪光；整层偏移会同时触发多条 ARTWORK_PAD_POSITION。"
+    },
+    "ARTWORK_PAD_OFFSET": {
+        "category": "artwork 物理连通",
+        "severity": "error",
+        "meaning": "焊盘铜中心相对设计位置偏移超过 0.15mm：层偏/对位误差。",
+        "hint": "检查 Gerber 导出是否有层偏移，或封装焊盘坐标本身是否被改。"
+    },
+    "ARTWORK_PAD_POSITION": {
+        "category": "artwork 物理连通",
+        "severity": "error",
+        "meaning": "Gerber 闪光位置与 IPC-356 焊盘坐标相差超过 0.05mm：层偏或坐标导错。",
+        "hint": "对比 IPC-356 与 Gerber 的坐标来源，确认是否有整层偏移。"
+    },
+    "STACKUP_COPPER_LAYER_MISMATCH": {
+        "category": "叠层与工艺",
+        "severity": "warn",
+        "meaning": "叠层定义的铜层数与 Gerber 铜层数不一致。",
+        "hint": "确认叠层设置与实际导出层是否一致，避免板厂按错层数生产。"
+    },
+    "STACKUP_THICKNESS_SUSPECT": {
+        "category": "叠层与工艺",
+        "severity": "warn",
+        "meaning": "叠层总厚度超出 0.4–6.0mm 的常见范围。",
+        "hint": "核对叠层单位（mil/mm）与各层厚度设置。"
+    },
+    "STACKUP_MULTILAYER_UNSUPPORTED": {
+        "category": "叠层与工艺",
+        "severity": "warn",
+        "meaning": "该板铜层数超过 2 层，本版只建模顶层与底层连通性，内层未校验。",
+        "hint": "结论只覆盖外层；内层短路/开路需人工复核，或改用支持多层的内网工具。"
+    },
+    "CPL_REFDES_EXTRA": {
+        "category": "贴片（CPL）",
+        "severity": "warn",
+        "meaning": "贴片坐标里有这个位号，PCB 焊盘里找不到。",
+        "hint": "确认该位号是否已被删除，或 CPL 导出了其他工程的内容。"
+    },
+    "CPL_REFDES_MISSING": {
+        "category": "贴片（CPL）",
+        "severity": "warn",
+        "meaning": "PCB 焊盘上有这个位号，贴片坐标里缺失。",
+        "hint": "确认该器件是否被标记为不贴（DNP），否则会漏贴。"
+    },
+    "CPL_COMPONENT_MISSING": {
+        "category": "贴片（CPL）",
+        "severity": "error",
+        "meaning": "PCB 器件位姿里有这个器件，贴片坐标缺失：会漏贴。",
+        "hint": "重新导出 CPL，确认导出范围与 PCB 器件列表一致。"
+    },
+    "CPL_COMPONENT_EXTRA": {
+        "category": "贴片（CPL）",
+        "severity": "warn",
+        "meaning": "贴片坐标里有这个器件，PCB 器件位姿里没有。",
+        "hint": "确认该行是否属于其他工程或已删除器件。"
+    },
+    "CPL_POSITION_MISMATCH": {
+        "category": "贴片（CPL）",
+        "severity": "error",
+        "meaning": "贴片坐标与 PCB 器件位姿相差超过 0.10mm。",
+        "hint": "检查 CPL 导出原点/单位与 PCB 坐标是否一致。"
+    },
+    "CPL_ROTATION_MISMATCH": {
+        "category": "贴片（CPL）",
+        "severity": "error",
+        "meaning": "贴片旋转角与 PCB 位姿相差超过 1 度：会贴错方向。",
+        "hint": "核对 CPL 的旋转基准（是否含 90/180 度补偿）与器件极性。"
+    },
+    "CPL_SIDE_MISMATCH": {
+        "category": "贴片（CPL）",
+        "severity": "error",
+        "meaning": "贴片文件标注的板面（顶层/底层）与 PCB 器件位姿不一致。",
+        "hint": "确认该器件是否被误翻面，或 CPL 的板面列导出错误。"
+    },
+    "BOM_REFDES_EXTRA": {
+        "category": "BOM",
+        "severity": "warn",
+        "meaning": "BOM 里有这个位号，PCB 焊盘里找不到。",
+        "hint": "确认该行是否属于其他工程或已删除器件。"
+    },
+    "BOM_REFDES_MISSING": {
+        "category": "BOM",
+        "severity": "error",
+        "meaning": "PCB 焊盘上有这个位号，BOM 里缺失：会漏贴。",
+        "hint": "补齐 BOM 位号或标记不贴（DNP）。"
+    },
+    "BOM_COMPONENT_MISSING": {
+        "category": "BOM",
+        "severity": "error",
+        "meaning": "PCB 器件位姿里有这个器件，BOM 里缺失：会漏料。",
+        "hint": "重新导出 BOM，确认位号范围与 PCB 器件列表一致。"
+    },
+    "BOM_COMPONENT_EXTRA": {
+        "category": "BOM",
+        "severity": "warn",
+        "meaning": "BOM 里有这个器件，PCB 器件位姿里没有。",
+        "hint": "确认该行是否属于其他工程或已删除器件。"
+    },
+    "SIGNOFF_CRASH": {
+        "category": "服务",
+        "severity": "blocker",
+        "meaning": "签核流程自身异常，结论不可用（verdict 为 UNKNOWN）。",
+        "hint": "把 error 与 evidence.traceback 反馈给维护者，并附上制造包来源。"
+    },
+    "ARTWORK_PAD_SMALL": {
+        "category": "artwork 物理连通",
+        "severity": "warn",
+        "meaning": "焊盘铜覆盖率在 25% 到 75% 之间：常见于阻焊开窗偏大或焊盘被机械裁切。",
+        "hint": "确认焊盘设计尺寸与导出设置；若只是阻焊扩张，可人工确认后放行。"
+    },
+    "ARTWORK_OPEN_SKIPPED": {
+        "category": "artwork 物理连通",
+        "severity": "info",
+        "meaning": "该网络缺少可采样的焊盘（例如只在 IPC-356 里没有测试点），无法从 artwork 侧判定开路。",
+        "hint": "不影响其它网络的判定；需要人工确认或补充测试点后再复查。"
+    },
+    "ARTWORK_MODEL_LOW_CONFIDENCE": {
+        "category": "artwork 物理连通",
+        "severity": "warn",
+        "meaning": "artwork 与设计侧冲突过多（≥3 个网络且占比 >5%），铺铜/异形铜让连通性模型不可靠，当轮降级为提示。",
+        "hint": "不要把它当作通过：人工复核该板铺铜写法，或改用支持该写法的方法后再判定。"
+    },
+    "IPC_COVERAGE_PARTIAL": {
+        "category": "网表一致性",
+        "severity": "warn",
+        "meaning": "IPC-D-356A 只覆盖了部分 PCB 引脚（平面网络常常没有测试点），本版只对交集做网表对账。",
+        "hint": "未覆盖部分由 artwork 侧负责；若覆盖比例过低，结论可信度要相应下调。"
+    },
+    "S1_S2_PIN_NOTE": {
+        "category": "网表一致性",
+        "severity": "info",
+        "meaning": "原理图与 PCB 存在引脚级差异（已限量提示），多为脚号镜像、位号重命名或导出别名。",
+        "hint": "结合拓扑判定看：若 S1_S2_TOPOLOGY_MISMATCH 没报，通常只是命名/编号差异。"
+    },
+    "S1_S2_TOPOLOGY_MISMATCH": {
+        "category": "网表一致性",
+        "severity": "error",
+        "meaning": "原理图与 PCB 的器件端点拓扑不一致：同一网络接的端点集合不同，属于真实连接差异。",
+        "hint": "按位号与引脚回到 EDA 核对，确认是改版未同步还是导出问题。"
+    }
+}
+
+
+def lookup(code: str) -> dict | None:
+    """按代码查解释；大小写不敏感。"""
+    return SIGNOFF_CODES.get((code or "").strip().upper())
+
+
+def explain_payload() -> dict:
+    """MCP / CLI 共用的结构化返回。"""
+    return {
+        "ok": True,
+        "count": len(SIGNOFF_CODES),
+        "codes": SIGNOFF_CODES,
+        "severity_labels": SEVERITY_LABELS,
+        "verdicts": VERDICT_LABELS,
+        "note": "code 是稳定契约；解释文案可能随版本调整，机器处理请引用 code。",
+    }

@@ -145,6 +145,44 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     return EXIT_PASS if result.report.verdict != "FAIL" else EXIT_FAIL
 
 
+def cmd_explain(args: argparse.Namespace) -> int:
+    """离线查问题代码：不连网、不需要 MCP 宿主。"""
+    from .codes import SEVERITY_LABELS, SIGNOFF_CODES, explain_payload, lookup
+
+    if args.code:
+        info = lookup(args.code)
+        if info is None:
+            print(f"未收录的问题代码：{args.code}")
+            print(f"可用代码共 {len(SIGNOFF_CODES)} 个，运行 python -m signoff explain 查看全部。")
+            return 1
+        if args.json:
+            print(json.dumps({"code": args.code.upper(), **info}, ensure_ascii=False, indent=2))
+            return EXIT_PASS
+        print(f"代码：{args.code.upper()}")
+        print(f"分类：{info.get('category', '')}　级别：{info.get('severity', '')}（{SEVERITY_LABELS.get(info.get('severity', ''), '')}）")
+        print(f"含义：{info.get('meaning', '')}")
+        if info.get("hint"):
+            print(f"处理：{info['hint']}")
+        return EXIT_PASS
+
+    if args.json:
+        print(json.dumps(explain_payload(), ensure_ascii=False, indent=2))
+        return EXIT_PASS
+
+    groups: dict[str, list[tuple[str, dict]]] = {}
+    for code, info in SIGNOFF_CODES.items():
+        groups.setdefault(str(info.get("category", "其它")), []).append((code, info))
+    print(f"问题代码共 {len(SIGNOFF_CODES)} 个（按分类）：")
+    for category in sorted(groups):
+        print()
+        print(f"[{category}]")
+        for code, info in sorted(groups[category]):
+            print(f"  {code:32} {info.get('severity', ''):7} {info.get('meaning', '')}")
+    print()
+    print("查询单个代码：python -m signoff explain ARTWORK_SHORT")
+    return EXIT_PASS
+
+
 def cmd_benchmark(args: argparse.Namespace) -> int:
     from .benchmark import run_benchmark
     from .fixtures import package_dir
@@ -210,6 +248,11 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--no-artwork", action="store_true", help="跳过 Gerber 反推连通性")
     t.add_argument("--strict", action="store_true", help="严格模式：有 warn 也按失败返回退出码 2")
     t.set_defaults(func=cmd_batch)
+
+    e = sub.add_parser("explain", help="查问题代码的中文含义（离线，不需要 MCP 宿主）")
+    e.add_argument("code", nargs="?", default=None, help="问题代码，例如 ARTWORK_SHORT；省略则列出全部")
+    e.add_argument("--json", action="store_true", help="输出 JSON")
+    e.set_defaults(func=cmd_explain)
     return parser
 
 

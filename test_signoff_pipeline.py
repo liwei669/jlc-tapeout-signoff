@@ -309,5 +309,52 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(found[0].name, "ch224k")
 
 
+    def test_explain_console_and_json_output(self):
+        """explain 子命令：能列出全部代码、能查单个代码、未知代码返回 1。"""
+        import argparse
+        import contextlib
+        import io
+
+        from signoff.cli import cmd_explain
+
+        def run(**kwargs):
+            args = argparse.Namespace(code=kwargs.get("code"), json=kwargs.get("json", False))
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = cmd_explain(args)
+            return code, buffer.getvalue()
+
+        code, text = run()
+        self.assertEqual(code, 0)
+        self.assertIn("ARTWORK_SHORT", text)
+
+        code, text = run(code="ARTWORK_SHORT")
+        self.assertEqual(code, 0)
+        self.assertIn("含义：", text)
+        self.assertIn("处理：", text)
+
+        code, text = run(code="ARTWORK_SHORT", json=True)
+        self.assertEqual(code, 0)
+        payload = json.loads(text)
+        self.assertEqual(payload["code"], "ARTWORK_SHORT")
+        self.assertIn("meaning", payload)
+
+        code, text = run(code="TOTALLY_UNKNOWN_CODE")
+        self.assertEqual(code, 1)
+        self.assertIn("未收录", text)
+
+    def test_codes_table_matches_severity_labels(self):
+        """解释表自洽：每条都有分类/级别/含义/建议，级别在标签表里，废弃码不出现。"""
+        from signoff.codes import SEVERITY_LABELS, SIGNOFF_CODES
+
+        self.assertGreaterEqual(len(SIGNOFF_CODES), 25)
+        for code, info in SIGNOFF_CODES.items():
+            for field in ("category", "severity", "meaning", "hint"):
+                self.assertTrue(str(info.get(field, "")).strip(), f"{code} 缺 {field}")
+            self.assertIn(info["severity"], SEVERITY_LABELS, code)
+        self.assertNotIn("S1_S2_NET_SPLIT", SIGNOFF_CODES)
+        self.assertNotIn("S1_S2_NET_MERGE", SIGNOFF_CODES)
+
+
 if __name__ == "__main__":
     unittest.main()

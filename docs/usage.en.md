@@ -87,6 +87,7 @@ crops: ...\report\crops
 
 Exit codes: `0` pass, `2` board fails, `3` verdict unknown, `1` tool error.
 Add `--strict` to treat warnings as failures (exit 2), and `--bundle` to also build an offline evidence zip.
+To look up a finding code offline: `python -m signoff explain ARTWORK_SHORT` (or omit the code to list all).
 
 ### 3.4 Sign off many boards at once
 
@@ -187,7 +188,7 @@ Read access is limited to `--allowed-root`; write access to `--out-root`.
 signoff/            verdict logic (export, parsers, raster, topology, reports)
 signoff/js/         LCEDA extension scripts, one per artifact
 signoff_mcp.py      stdio MCP server
-test_signoff_*.py   133 offline unit tests
+test_signoff_*.py   135 offline unit tests
 tools/              repository self-audit (links, numbers, version, sanitisation)
 demo/               demo and recording-rehearsal scripts
 docs/               design, acceptance table, demo script, cue card, submission copy, evidence

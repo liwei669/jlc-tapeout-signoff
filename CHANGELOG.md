@@ -33,7 +33,7 @@
 
 - 在线示例报告：GitHub Pages 发布注入桥连后的真实 FAIL 报告（生成脚本 `tools/build_pages.py`）（<https://liwei669.github.io/jlc-tapeout-signoff/>），评委无需安装即可查看结论、定位图与输入哈希。
 
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 133 个用例、`selftest` 与 `benchmark`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 135 个用例、`selftest` 与 `benchmark`。
 - 公开仓库历史已脱敏重建：不含本机路径、密钥与真实工程名。
 
 ## v0.1.0（2026-12-07）
@@ -65,6 +65,7 @@
 ### 接口
 
 - CLI：`collect` / `check` / `selftest` / `benchmark`；退出码 0 / 2 / 3 / 1 分别对应通过、板子不合格、结论未知、工具自身出错。
+- CLI 新增 `explain` 子命令：离线查问题代码的中文含义（单查或列全部，支持 JSON）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据，避免两处文案漂移。
 - MCP：stdio 服务 `tapeout-signoff`，四个工具（`signoff_check_package`、`signoff_collect`、`signoff_benchmark`、`signoff_explain_codes`），读写边界限制在 `--allowed-root` 与 `--out-root` 内。
 - 文档：中文 README、英文 README、设计实现、目标验收表。
 
