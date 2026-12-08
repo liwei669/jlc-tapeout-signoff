@@ -2,6 +2,10 @@
 
 # Tapeout Sign-off for LCEDA Pro
 
+[![tests](https://github.com/liwei669/jlc-tapeout-signoff/actions/workflows/tests.yml/badge.svg)](https://github.com/liwei669/jlc-tapeout-signoff/actions/workflows/tests.yml)
+[![demo](https://img.shields.io/badge/demo-online-2ea44f)](https://liwei669.github.io/jlc-tapeout-signoff/)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 > **An IPC-D-356 test-point file only proves that the exporter believes it is right. Proving that the board the fab builds is right requires reconstructing physical copper connectivity from the Gerber and drill data — an artwork netlist.**
 
 One command exports an LCEDA Pro project into a fabrication package, reconciles Gerber, drill, CPL, BOM and IPC-356 against the design-side netlists, and writes a sign-off report with coordinates for every finding.

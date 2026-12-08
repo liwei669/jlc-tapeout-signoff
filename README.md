@@ -2,6 +2,7 @@
 [中文](README.md) | [English](README.en.md)
 
 [![tests](https://github.com/liwei669/jlc-tapeout-signoff/actions/workflows/tests.yml/badge.svg)](https://github.com/liwei669/jlc-tapeout-signoff/actions/workflows/tests.yml)
+[![demo](https://img.shields.io/badge/demo-online-2ea44f)](https://liwei669.github.io/jlc-tapeout-signoff/)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.10%20%7C%203.13-blue)](#2-30-秒上手)
 [![release](https://img.shields.io/github/v/release/liwei669/jlc-tapeout-signoff)](CHANGELOG.md)

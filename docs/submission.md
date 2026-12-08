@@ -5,7 +5,17 @@
 ## 一、仓库信息
 
 - 仓库地址：https://github.com/liwei669/jlc-tapeout-signoff
+- 在线示例报告（不装环境直接看）：https://liwei669.github.io/jlc-tapeout-signoff/
 - 仓库名：`jlc-tapeout-signoff`
+
+### 评委 30 秒体验路径（不安装任何东西）
+
+1. 打开在线示例报告：能看到真实的 FAIL 结论、判定明细、4 倍放大定位图与输入文件 SHA256；
+2. 打开仓库 README 首屏的「30 秒了解」表：一句话定位、和 DRC/IPC-356 的区别、关键数字；
+3. 想自己跑：`python -m signoff selftest`（离线，不需要嘉立创EDA，不需要联网）。
+
+安装路径与逐步说明见 `docs/usage.md`（约 30 分钟从装环境到自己出报告）。
+
 - 一句话简介（≤60 字）：
 
 ```text

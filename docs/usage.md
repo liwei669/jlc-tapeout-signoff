@@ -173,6 +173,12 @@ python -m signoff check "out\signoff\<工程>-<时间>\package" --bundle
 
 对方不需要 EDA 与 Python 就能看结论；要复核判定，对解压出来的 `package/` 重跑一次 `check`，结论应与清单一致。
 
+### 4.6 不安装也能先看效果
+
+在线示例报告：https://liwei669.github.io/jlc-tapeout-signoff/ 
+
+那是对内置真实制造包注入一条桥连后，工具实际给出的 FAIL 报告：结论、判定明细、定位图、输入哈希都在页面上，纯静态、不需要安装任何东西。看完再决定是否在本机跑。
+
 ## 5. 接进 AI 宿主（可选，约 5 分钟）
 
 服务是标准 stdio MCP，配置见 [`integrations/`](../integrations/README.md)。以 Claude Desktop 为例：把 `integrations/claude_desktop_config.json` 里的占位路径改成本机仓库路径，合并进 `claude_desktop_config.json`，重启宿主。
