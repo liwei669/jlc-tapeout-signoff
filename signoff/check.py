@@ -9,13 +9,14 @@
 """
 from __future__ import annotations
 
+import fnmatch
 import math
 import time
 import traceback
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import compare, raster, topology
+from . import compare, raster, roles, topology
 from .models import (
     BOTTOM,
     THROUGH,
@@ -105,9 +106,18 @@ def _pour_connects_all(conn: raster.ArtworkConnectivity, pads: list) -> bool:
     return bool(common)
 
 
-def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> list[Finding]:
-    """把 artwork 的物理连通域与 S1 网络划分对照，区分开路/短路/焊盘缺失/对位偏差。"""
+def _artwork_findings(
+    graph_s1: NetGraph,
+    conn: raster.ArtworkConnectivity,
+    mechanical_refs: set[str] | None = None,
+) -> list[Finding]:
+    """把 artwork 的物理连通域与 S1 网络划分对照，区分开路/短路/焊盘缺失/对位偏差。
+
+    mechanical_refs 里的位号是结构件/安装孔：它们的"焊盘"是孔环，不是可焊焊盘，
+    逐焊盘找 Gerber 闪光必然误报，这里直接跳过这类位号。
+    """
     findings: list[Finding] = []
+    mechanical = mechanical_refs or set()
     pad_map = _pin_map(conn.pads)
     node_pins: dict[int, list[tuple[str, str]]] = {}
     for pin, nodes in sorted(conn.pad_nodes.items()):
@@ -118,6 +128,8 @@ def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> l
     for pin in sorted(graph_s1.pins()):
         sample = pad_map.get(pin)
         if sample is None or conn.pad_nodes.get(pin):
+            continue
+        if sample.refdes in mechanical:
             continue
         findings.append(
             Finding(
@@ -274,6 +286,8 @@ def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> l
     for pin, cover in conn.pad_coverage.items():
         if cover >= 0.75:
             continue
+        if pin[0] in mechanical:
+            continue
         sample = pad_map.get(pin)
         detail = conn.pad_layer_geometry.get(pin, {})
         worst_layer = min(detail, key=lambda k: detail[k][0]) if detail else ""
@@ -302,6 +316,8 @@ def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> l
     for pin, (dx, dy) in conn.pad_offset.items():
         mag = (dx * dx + dy * dy) ** 0.5
         if mag <= 0.15:
+            continue
+        if pin[0] in mechanical:
             continue
         sample = pad_map.get(pin)
         findings.append(
@@ -578,7 +594,7 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
         worst = max(mega_shorts, key=lambda f: len((f.net or "").split("+")))
         mega_count = len([part for part in (worst.net or "").split("+") if part.strip()])
         out = [
-            replace(f, severity="warn") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
+            replace(f, severity="info") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
             for f in findings
         ]
         out.append(
@@ -587,7 +603,7 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
                 severity="warn",
                 message=(
                     f"有一条 artwork 短路把 {mega_count} 个网络连成同一块铜（超过 {mega_nets} 个），"
-                    "判为平面层/铺铜隔离带建模失效而非真实缺陷；本次 artwork 结论全部降级为提示，需人工复核铺铜"
+                    "判为平面层/铺铜隔离带建模失效而非真实缺陷；本次物理连通性判不了（不可判），需人工复核铺铜"
                 ),
                 expected="短路应只涉及少量网络",
                 actual=f"单条短路涉及 {mega_count} 个网络",
@@ -610,7 +626,7 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
         worst = max(multi_net_shorts, key=lambda f: len((f.net or "").split("+")))
         net_count = len([part for part in (worst.net or "").split("+") if part.strip()])
         out = [
-            replace(f, severity="warn") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
+            replace(f, severity="info") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
             for f in findings
         ]
         out.append(
@@ -641,7 +657,7 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
         stats["artwork_gated"] = True
         stats["artwork_gate_reason"] = "hole_conflict"
         out = [
-            replace(f, severity="warn") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
+            replace(f, severity="info") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
             for f in findings
         ]
         out.append(
@@ -669,7 +685,7 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
     if conflicts < 3 or ratio <= limit:
         return findings
     stats["artwork_gated"] = True
-    out = [replace(f, severity="warn") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f for f in findings]
+    out = [replace(f, severity="info") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f for f in findings]
     out.append(
         Finding(
             code="ARTWORK_MODEL_LOW_CONFIDENCE",
@@ -744,56 +760,146 @@ def _check_ipc_coverage(ipc: PadTable, pads: PadTable, s1: NetGraph | None, stat
     return findings
 
 
-def _check_flash_positions(images: dict, ipc: PadTable) -> list[Finding]:
+def _check_flash_positions(
+    images: dict,
+    ipc: PadTable,
+    mechanical_refs: set[str] | None = None,
+) -> list[Finding]:
     """S3 交叉：IPC 给出的焊盘坐标 vs Gerber 里实际闪光的坐标。
 
     铺铜会盖住焊盘，所以"铜面积"看不出层偏；但闪光位置是导出器写的死数，
     和 IPC 一比就能抓住整层偏移、焊盘坐标导错。
 
-    用栅格索引查最近闪光：线性扫描在 4 层大板上是 154×1.6 万次距离计算，实测 434ms；
-    索引后是邻格查询，几十毫秒。
+    三类问题在成熟板上会制造假报，这里逐条处理：
+    1) 结构孔/安装孔：孔环不是可焊焊盘，整块位号跳过；
+    2) 同一坐标多个空号焊盘：同一个闪光会被反复匹配，按坐标去重；
+    3) 没有焊盘号的模块封装（如 68 脚模块）：逐焊盘就近匹配是噪声，
+       改为"整颗封装点集匹配"——所有焊盘都能就近找到闪光就不报，
+       找不到才报一条封装级 finding。
     """
     findings: list[Finding] = []
+    mechanical = mechanical_refs or set()
     indexes: dict[str, raster._FlashIndex] = {}
     for layer in (raster.TOP, raster.BOTTOM):
         image = images.get(layer)
         if image is not None and image.flashes:
             indexes[layer] = raster._FlashIndex(image)
+
+    groups: dict[str, list] = {}
     for pad in ipc.pads:
-        side = (pad.side or "").lower()
-        if side in (raster.TOP, raster.BOTTOM):
-            layers = [side]
-        elif side == raster.THROUGH:
-            layers = [raster.TOP, raster.BOTTOM]
-        else:
+        groups.setdefault(pad.refdes or "", []).append(pad)
+
+    for refdes, pads in sorted(groups.items()):
+        if refdes in mechanical:
             continue
-        for layer in layers:
-            index = indexes.get(layer)
-            if index is None:
+        numbers = [str(getattr(pad, "pin", "") or "").strip() for pad in pads]
+        module_like = len(pads) >= 4 and not any(numbers)
+        if module_like:
+            finding = _flash_footprint_finding(refdes, pads, indexes)
+            if finding is not None:
+                findings.append(finding)
+            continue
+        # 同坐标多焊盘（结构孔常见）：只保留一个，避免同一个闪光被重复匹配
+        seen: set[tuple[float, float]] = set()
+        for pad in pads:
+            key = (round(pad.x, 2), round(pad.y, 2))
+            if key in seen:
                 continue
-            flash = index.closest(pad.x, pad.y, 2.0)
-            if flash is None:
-                continue
-            best = ((flash.x - pad.x) ** 2 + (flash.y - pad.y) ** 2) ** 0.5
-            if best <= 0.05:
-                continue
-            findings.append(
-                Finding(
-                    code="ARTWORK_PAD_POSITION",
-                    severity="error",
-                    message=f"焊盘 {pad.refdes}.{pad.pin} 的 Gerber 闪光位置与 IPC 坐标相差 {best:.3f}mm（层偏/坐标导错）",
-                    net=pad.net,
-                    refdes=pad.refdes,
-                    pin=pad.pin,
-                    x=pad.x,
-                    y=pad.y,
-                    layer=layer,
-                    expected=f"({pad.x:.3f}, {pad.y:.3f})",
-                    actual=f"最近闪光偏移 {best:.3f}mm",
-                    evidence={"nearest_flash_mm": round(best, 4)},
-                )
-            )
+            seen.add(key)
+            finding = _flash_pad_finding(pad, indexes)
+            if finding is not None:
+                findings.append(finding)
     return findings
+
+
+def _pad_layers_of(pad) -> list[str]:
+    side = (pad.side or "").lower()
+    if side in (raster.TOP, raster.BOTTOM):
+        return [side]
+    if side == raster.THROUGH:
+        return [raster.TOP, raster.BOTTOM]
+    return []
+
+
+def _nearest_flash_offset(pad, indexes: dict, limit: float = 2.0) -> float | None:
+    """焊盘到最近闪光的距离；对应层没有闪光时返回 None。"""
+    best: float | None = None
+    for layer in _pad_layers_of(pad):
+        index = indexes.get(layer)
+        if index is None:
+            continue
+        flash = index.closest(pad.x, pad.y, limit)
+        if flash is None:
+            continue
+        offset = ((flash.x - pad.x) ** 2 + (flash.y - pad.y) ** 2) ** 0.5
+        best = offset if best is None else min(best, offset)
+    return best
+
+
+def _flash_pad_finding(pad, indexes: dict) -> Finding | None:
+    best = _nearest_flash_offset(pad, indexes)
+    if best is None or best <= 0.05:
+        return None
+    return Finding(
+        code="ARTWORK_PAD_POSITION",
+        severity="error",
+        message=f"焊盘 {pad.refdes}.{pad.pin} 的 Gerber 闪光位置与 IPC 坐标相差 {best:.3f}mm（层偏/坐标导错）",
+        net=pad.net,
+        refdes=pad.refdes,
+        pin=pad.pin,
+        x=pad.x,
+        y=pad.y,
+        layer=(pad.side or ""),
+        expected=f"({pad.x:.3f}, {pad.y:.3f})",
+        actual=f"最近闪光偏移 {best:.3f}mm",
+        evidence={"nearest_flash_mm": round(best, 4)},
+    )
+
+
+def _flash_footprint_finding(refdes: str, pads: list, indexes: dict) -> Finding | None:
+    """模块类封装（无焊盘号）整体匹配：整颗封装的闪光位置是否整体偏移。
+
+    逐焊盘就近匹配在无焊盘号时没有身份信息，两三个焊盘互相抢同一个闪光就会刷出
+    0.1–1.4mm 的假偏移。这里只回答一个问题：这颗封装的焊盘群整体，是否都能在
+    Gerber 上找到对应的闪光。偏离超过 1mm 的焊盘占比 >20% 才报一条封装级 finding。
+    """
+    offsets: list[float] = []
+    missing = 0
+    for pad in pads:
+        offset = _nearest_flash_offset(pad, indexes)
+        if offset is None:
+            missing += 1
+        else:
+            offsets.append(offset)
+    total = len(pads)
+    if not total:
+        return None
+    bad = [value for value in offsets if value > 1.0]
+    if missing / total > 0.2 or len(bad) / total > 0.2:
+        anchor = pads[0]
+        return Finding(
+            code="ARTWORK_FOOTPRINT_POSITION",
+            severity="warn",
+            message=(
+                f"封装 {refdes} 的 {total} 个焊盘在 Gerber 上整体匹配不佳"
+                f"（{missing} 个附近无闪光，{len(bad)} 个偏移 >1mm）；"
+                "该封装无焊盘号，逐焊盘身份无法确认，需人工目视核对"
+            ),
+            net=anchor.net,
+            refdes=refdes,
+            pin="",
+            x=anchor.x,
+            y=anchor.y,
+            layer=(anchor.side or ""),
+            expected=f"{total} 个焊盘都能就近找到闪光",
+            actual=f"{missing} 个无闪光、{len(bad)} 个偏移 >1mm",
+            evidence={
+                "pads": total,
+                "missing": missing,
+                "max_offset_mm": round(max(offsets), 4) if offsets else None,
+            },
+        )
+    return None
 
 
 def _pad_centroids(pads) -> dict[str, tuple[float, float]]:
@@ -929,16 +1035,54 @@ def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None) -> list[Finding]:
     return findings
 
 
-def _check_bom_vs_board(bom: BomTable, board) -> list[Finding]:
+def _check_bom_vs_board(bom: BomTable, board, roles_map: dict | None = None) -> list[Finding]:
+    """BOM 对账：只对"应该出现在 BOM 里"的器件负责。
+
+    真实开源板上踩过：选贴件、安装孔、测试点（PCB 属性 addIntoBom=false）本来就不进 BOM，
+    早期版本不看这个属性，把 SF32 核心板上 20 个安装孔/测试点全报成"BOM 缺料"。
+    现在：addIntoBom=false 与结构件直接排除，并且排除数量作为 info 明示，避免"悄悄少检"。
+    """
     findings: list[Finding] = []
-    board_refs = {c.refdes for c in board.components if c.refdes} if board is not None else set()
+    if board is None:
+        return findings
+    roles_map = roles_map or {}
+    board_refs = {c.refdes for c in board.components if c.refdes}
     if not board_refs:
         return findings
+
+    excluded: dict[str, list[str]] = {}
+    required: set[str] = set()
+    for ref in sorted(board_refs):
+        role = roles_map.get(ref)
+        if role is not None and not role.in_bom:
+            excluded.setdefault(role.role, []).append(ref)
+            continue
+        required.add(ref)
+
     bom_refs = bom.refdes_set()
-    for ref in sorted(board_refs - bom_refs):
-        findings.append(Finding(code="BOM_COMPONENT_MISSING", severity="error", message=f"PCB 上有器件 {ref}，BOM 里缺失（会漏料）", refdes=ref))
+    for ref in sorted(required - bom_refs):
+        findings.append(
+            Finding(code="BOM_COMPONENT_MISSING", severity="error", message=f"PCB 上有器件 {ref}，BOM 里缺失（会漏料）", refdes=ref)
+        )
     for ref in sorted(bom_refs - board_refs):
         findings.append(Finding(code="BOM_COMPONENT_EXTRA", severity="warn", message=f"BOM 里有 {ref}，PCB 器件位姿里没有", refdes=ref))
+
+    if excluded:
+        parts = []
+        for role, refs in sorted(excluded.items()):
+            label = roles.ROLE_LABELS.get(role, role)
+            shown = "、".join(refs[:8]) + ("…" if len(refs) > 8 else "")
+            parts.append(f"{label} {len(refs)} 个（{shown}）")
+        findings.append(
+            Finding(
+                code="BOM_SCOPE_EXCLUDED",
+                severity="info",
+                message="以下器件按角色不进 BOM，未参与对账：" + "；".join(parts),
+                expected="BOM 只对需要装配的电气件对账",
+                actual=f"排除 {sum(len(v) for v in excluded.values())} 个",
+                evidence={"excluded": {k: v for k, v in excluded.items()}},
+            )
+        )
     return findings
 
 
@@ -972,6 +1116,60 @@ def _multi_board_scope(data: PackageData) -> dict | None:
     }
 
 
+def _match_any(refdes: str, patterns: list[str]) -> bool:
+    """位号是否命中任一 glob 模式（大小写不敏感）。"""
+    if not refdes or not patterns:
+        return False
+    upper = refdes.upper()
+    return any(fnmatch.fnmatchcase(upper, pat.upper()) for pat in patterns)
+
+
+def _apply_ignores(
+    findings: list[Finding],
+    report: Report,
+    ignore_refdes: list[str] | None,
+    ignore_codes: list[str] | None,
+) -> list[Finding]:
+    """按用户显式指定的位号/代码过滤，并把过滤结果作为 info 写进报告。"""
+    refs = [p for p in (ignore_refdes or []) if p.strip()]
+    codes = {c.strip().upper() for c in (ignore_codes or []) if c.strip()}
+    if not refs and not codes:
+        return findings
+    kept: list[Finding] = []
+    dropped_by_ref: dict[str, int] = {}
+    dropped_by_code: dict[str, int] = {}
+    for finding in findings:
+        if finding.refdes and _match_any(finding.refdes, refs):
+            dropped_by_ref[finding.refdes] = dropped_by_ref.get(finding.refdes, 0) + 1
+            continue
+        if finding.code.upper() in codes:
+            dropped_by_code[finding.code] = dropped_by_code.get(finding.code, 0) + 1
+            continue
+        kept.append(finding)
+    if dropped_by_ref or dropped_by_code:
+        parts = []
+        if dropped_by_ref:
+            parts.append(
+                "按位号排除 "
+                + "、".join(f"{ref}({count} 条)" for ref, count in sorted(dropped_by_ref.items())[:10])
+            )
+        if dropped_by_code:
+            parts.append(
+                "按代码排除 " + "、".join(f"{code}({count} 条)" for code, count in sorted(dropped_by_code.items()))
+            )
+        report.findings.append(
+            Finding(
+                code="SCOPE_IGNORED",
+                severity="info",
+                message="已按用户指定范围排除：" + "；".join(parts),
+                expected="默认不做任何排除",
+                actual=f"排除 {sum(dropped_by_ref.values()) + sum(dropped_by_code.values())} 条",
+                evidence={"by_refdes": dropped_by_ref, "by_code": dropped_by_code},
+            )
+        )
+    return kept
+
+
 def run_check_data(
     data: PackageData,
     *,
@@ -979,6 +1177,8 @@ def run_check_data(
     out_dir: Path | str | None = None,
     with_artwork: bool = True,
     resolution_mm: float | None = None,
+    ignore_refdes: list[str] | None = None,
+    ignore_codes: list[str] | None = None,
 ) -> CheckResult:
     report = Report(project=project or "package")
     stats: dict = {}
@@ -1032,6 +1232,17 @@ def run_check_data(
         report.findings.extend(_timed(stats, "ipc_coverage", lambda: _check_ipc_coverage(ipc, pads, s1, stats)))
         report.findings.extend(_timed(stats, "pad_coords", lambda: _check_pad_coordinates(ipc, pads)))
 
+    # 角色分类：先判断"这是什么"，再决定要不要检查。拿不准的不硬判。
+    device_roles = roles.classify_table(data.components)
+    device_roles = roles.classify_pads(pads, device_roles)
+    mechanical_refs = {ref for ref, role in device_roles.items() if role.role == roles.MECHANICAL}
+    if device_roles:
+        counts = {}
+        for role in device_roles.values():
+            counts[role.role] = counts.get(role.role, 0) + 1
+        stats["device_roles"] = counts
+        stats["mechanical_refdes"] = sorted(mechanical_refs)[:40]
+
     # 物理真值
     if with_artwork and ipc:
         raster_config = raster.RasterConfig(resolution_mm=resolution_mm) if resolution_mm else None
@@ -1058,9 +1269,27 @@ def run_check_data(
             )
         design_graph = None if multi_scope else s1
         compare_graph = design_graph or s2_graph
-        art = _timed(stats, "compare_s1_artwork", lambda: _artwork_findings(compare_graph, conn))
-        art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc)))
-        report.findings.extend(_gate_artwork(art, compare_graph, stats))
+        art = _timed(
+            stats,
+            "compare_s1_artwork",
+            lambda: _artwork_findings(compare_graph, conn, mechanical_refs),
+        )
+        art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc, mechanical_refs)))
+        gated = _gate_artwork(art, compare_graph, stats)
+        report.findings.extend(gated)
+        if stats.get("artwork_gated"):
+            reason = stats.get("artwork_gate_reason") or "model_low_confidence"
+            report.mark_unjudged(
+                "ARTWORK_MODEL_LOW_CONFIDENCE",
+                "artwork",
+                f"物理铜连通性这次判不了（门控原因：{reason}）——"
+                "平面层/铺铜/跨层建模在这块板上不可信，artwork 的短路与开路结论不参与通过判定，需人工复核铺铜",
+                {
+                    "gate_reason": reason,
+                    "resolution_mm": stats.get("resolution_mm"),
+                    "hole_conflict_ratio": stats.get("artwork_hole_conflict_ratio"),
+                },
+            )
         data.artwork = conn  # type: ignore[attr-defined]
 
     # 生产文件与工艺
@@ -1069,7 +1298,7 @@ def run_check_data(
         if data.cpl:
             report.findings.extend(_timed(stats, "cpl_vs_board", lambda: _check_cpl_vs_board(data.cpl, data.components, data.pads)))
         if data.bom:
-            report.findings.extend(_check_bom_vs_board(data.bom, data.components))
+            report.findings.extend(_check_bom_vs_board(data.bom, data.components, device_roles))
     elif data.cpl and data.bom and pads:
         # 没有器件位姿源时退化为焊盘级对账（只能查位号集合，查不了旋转）
         report.findings.extend(_check_refdes_sets(data.cpl, data.bom, pads))
@@ -1078,6 +1307,7 @@ def run_check_data(
     report.stats = stats
     report.inputs = data.inputs
     report.warnings.extend(data.warnings)
+    report.findings = _apply_ignores(report.findings, report, ignore_refdes, ignore_codes)
     report.finalize()
 
     artifacts = {}
@@ -1126,6 +1356,8 @@ def run_check(
     out_dir: Path | str | None = None,
     with_artwork: bool = True,
     resolution_mm: float | None = None,
+    ignore_refdes: list[str] | None = None,
+    ignore_codes: list[str] | None = None,
 ) -> CheckResult:
     package = Path(package)
     data = load_package(package)
@@ -1135,6 +1367,8 @@ def run_check(
         out_dir=out_dir,
         with_artwork=with_artwork,
         resolution_mm=resolution_mm,
+        ignore_refdes=ignore_refdes,
+        ignore_codes=ignore_codes,
     )
     result.package = package
     return result

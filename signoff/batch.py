@@ -43,6 +43,8 @@ def _overall_verdict(items: list[dict]) -> tuple[str, dict]:
         return "FAIL", counts
     if any(item["verdict"] == "UNKNOWN" for item in items):
         return "UNKNOWN", counts
+    if any(item["verdict"] == "INDETERMINATE" for item in items):
+        return "INDETERMINATE", counts
     if any(item["verdict"] == "PASS_WITH_WARNINGS" for item in items) or counts.get("warn"):
         return "PASS_WITH_WARNINGS", counts
     return "PASS", counts
@@ -130,7 +132,7 @@ def render_markdown(summary: dict) -> str:
                 info=counts.get("info", 0),
             )
         )
-    problem_items = [item for item in summary["items"] if item["verdict"] in {"FAIL", "UNKNOWN"}]
+    problem_items = [item for item in summary["items"] if item["verdict"] in {"FAIL", "UNKNOWN", "INDETERMINATE"}]
     if problem_items:
         lines.extend(["", "## 需要处理的板", ""])
         for item in problem_items:

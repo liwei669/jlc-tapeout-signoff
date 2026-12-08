@@ -46,6 +46,15 @@ def render_markdown(report: Report) -> str:
             lines.append(f"| {key} | {value} |")
         lines.append("")
 
+    if report.unjudged:
+        lines.append("## 不可判项（这次判不了，需人工确认；不等于通过）")
+        lines.append("")
+        for item in report.unjudged:
+            lines.append(
+                f"- **{item.get('code', '')}**（范围：{item.get('scope', '')}）：{item.get('reason', '')}"
+            )
+        lines.append("")
+
     lines.append("## 判定明细")
     lines.append("")
     findings = _sorted_findings(report)
@@ -126,7 +135,12 @@ def render_html(report: Report, *, crops: list[dict] | None = None) -> str:
         f"<td><code>{html.escape(str(v.get('sha256', '')) if isinstance(v, dict) else str(v))}</code></td></tr>"
         for k, v in report.inputs.items()
     )
-    badge = {"PASS": "#1a7f37", "PASS_WITH_WARNINGS": "#9a6700", "FAIL": "#cf222e"}.get(report.verdict, "#57606a")
+    badge = {
+        "PASS": "#1a7f37",
+        "PASS_WITH_WARNINGS": "#9a6700",
+        "INDETERMINATE": "#8250df",
+        "FAIL": "#cf222e",
+    }.get(report.verdict, "#57606a")
     crop_cards = ""
     if crops:
         cards = []
@@ -193,6 +207,24 @@ def render_html(report: Report, *, crops: list[dict] | None = None) -> str:
         model_items = "".join(f"<li>{html.escape(str(bit))}</li>" for bit in model_bits)
         model_section = f"<h2>模型与置信度</h2><ul>{model_items}</ul>"
 
+    # 不可判清单：这次"判不了"的项要单独放在最显眼的位置，
+    # 不能混在缺陷里，也不能被读成"通过"
+    unjudged_section = ""
+    if report.unjudged:
+        items = []
+        for item in report.unjudged:
+            items.append(
+                "<li><b>{code}</b>（范围：{scope}）<br>{reason}</li>".format(
+                    code=html.escape(str(item.get("code") or "")),
+                    scope=html.escape(str(item.get("scope") or "")),
+                    reason=html.escape(str(item.get("reason") or "")),
+                )
+            )
+        unjudged_section = (
+            "<h2>不可判项（这次判不了，需人工确认；不等于通过）</h2>"
+            "<ul class='unjudged'>{items}</ul>".format(items="".join(items))
+        )
+
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>投板签核报告</title>
 <style>
@@ -207,10 +239,12 @@ code{{font-size:12px}} .meta{{color:#57606a;font-size:13px}}
 .crop img{{width:100%;height:auto;image-rendering:pixelated}}
 .crop figcaption{{font-size:12px;line-height:1.5}}
 .crop .msg{{color:#57606a}}
+ul.unjudged{{background:#f6f0ff;border:1px solid #d8c4ff;border-radius:6px;padding:10px 10px 10px 28px;font-size:13px}}
 </style></head><body>
 <h1>投板签核报告：{html.escape(report.project)}</h1>
 <p><span class="badge">{html.escape(report.verdict)}</span></p>
 <p class="meta">生成时间：{html.escape(report.generated_at)}　问题：{html.escape(json.dumps(counts, ensure_ascii=False))}</p>
+{unjudged_section}
 <h2>输入与规模</h2><table><tr><th>项</th><th>值</th></tr>{stat_rows}</table>
 <h2>判定明细</h2>
 <table><tr><th>级别</th><th>代码</th><th>网络</th><th>位号</th><th>引脚</th><th>坐标(mm)</th><th>层</th><th>说明</th><th>期望</th><th>实际</th></tr>
@@ -248,6 +282,8 @@ def write_reports(
         "stats": report.stats,
         "inputs": report.inputs,
         "findings": [f.as_dict() for f in _sorted_findings(report)],
+        # 不可判项必须进 JSON：机器消费者要能区分"没有缺陷"和"这次判不了"
+        "unjudged": list(report.unjudged),
     }
     if extra:
         payload.update(extra)

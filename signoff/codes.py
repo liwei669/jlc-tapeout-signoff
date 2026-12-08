@@ -16,6 +16,8 @@ SEVERITY_LABELS: dict[str, str] = {
 VERDICT_LABELS: dict[str, str] = {
     "PASS": "通过：没有 blocking/error/warn 级问题",
     "PASS_WITH_WARNINGS": "有条件通过：只有警告，需人工确认",
+    "INDETERMINATE": "不可判：没有已证实的缺陷，但有检查项这次判不了（例如平面层建模失效），"
+    "需人工确认后才能投板；它不等于通过，也不等于失败",
     "FAIL": "不通过：存在 error 或 blocker，不能直接投板",
     "UNKNOWN": "结论未知：签核流程自身异常，结果不可用"
 }
@@ -152,6 +154,18 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "severity": "error",
         "meaning": "PCB 焊盘上有这个位号，BOM 里缺失：会漏贴。",
         "hint": "补齐 BOM 位号或标记不贴（DNP）。"
+    },
+    "BOM_SCOPE_EXCLUDED": {
+        "category": "BOM",
+        "severity": "info",
+        "meaning": "这些器件按角色不进 BOM（addIntoBom=false 的选贴/不贴件、安装孔、测试点），已排除在 BOM 对账之外。",
+        "hint": "确认这些器件确实不贴；如果要贴，在 EDA 里把它们加进 BOM 后重新导出。"
+    },
+    "ARTWORK_FOOTPRINT_POSITION": {
+        "category": "artwork 物理连通",
+        "severity": "warn",
+        "meaning": "无焊盘号的模块类封装（如植球模块、多脚模块）在 Gerber 上整体匹配不佳；逐焊盘身份无法确认，只能给封装级提示。",
+        "hint": "在 EDA 或 Gerber 查看器里目视核对这颗封装的焊盘位置是否整体偏移。"
     },
     "BOM_COMPONENT_MISSING": {
         "category": "BOM",

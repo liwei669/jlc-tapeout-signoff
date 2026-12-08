@@ -22,7 +22,7 @@ pip install -r requirements.txt
 python -m signoff --version
 ```
 
-最后一行应打印 `tapeout-signoff 0.4.1`。装依赖时如果卡在下载，换国内镜像：
+最后一行应打印 `tapeout-signoff 0.5.0`。装依赖时如果卡在下载，换国内镜像：
 `pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple`。
 
 ## 2. 先不打开 EDA：离线跑一遍（约 2 分钟）
@@ -117,7 +117,18 @@ python -m signoff batch "out\signoff" --out out\batch
 
 退出码便于接流水线：`0` 通过、`2` 板子不合格、`3` 结论未知、`1` 工具自身出错。
 
-### 4.2 再看问题代码
+### 4.1.1 先看结论，再看可不可投
+
+| 结论 | 退出码 | 含义 |
+| --- | --- | --- |
+| `PASS` | 0 | 没有 blocker/error/warn，可以投 |
+| `PASS_WITH_WARNINGS` | 0 | 只有 warn，逐条确认后可投 |
+| `INDETERMINATE` | **4** | 没有已证实缺陷，但有检查项这次判不了（如平面层建模失效），必须人工确认后才能投 |
+| `FAIL` | 2 | 有 blocker/error，不能投 |
+
+报告首屏的「不可判项」不是通过，也不是失败。判定标准全文见 `docs/verdict-standard.md`。
+
+## 4.2 再看问题代码
 
 | 代码 | 级别 | 常见原因 | 处理 |
 | --- | --- | --- | --- |
@@ -232,7 +243,7 @@ python -m signoff check "out\signoff\<工程>-<时间>\package" --bundle
 signoff/            判定逻辑（导出、解析、栅格、拓扑、报告）
 signoff/js/         嘉立创EDA 扩展脚本，每个产物一个
 signoff_mcp.py      stdio MCP 服务
-test_signoff_*.py   152 个离线单元测试
+test_signoff_*.py   168 个离线单元测试
 tools/repo_audit.py 仓库一致性自检（文档链接/数字/版本/脱敏）
 demo/               演示与预演脚本
 docs/               设计实现、验收表、实测证据

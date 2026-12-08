@@ -14,6 +14,9 @@ from .check import check_with_guard, run_check
 EXIT_PASS = 0
 EXIT_FAIL = 2
 EXIT_UNKNOWN = 3
+# 不可判：没有已证实的缺陷，但有检查项这次判不了（平面层建模失效等）。
+# 与 FAIL 分开，是为了让流水线区分"板子有问题"和"这次判不了、要人看"。
+EXIT_INDETERMINATE = 4
 
 
 def _is_package(path: Path) -> bool:
@@ -24,6 +27,8 @@ def _exit_for(verdict: str, counts: dict, *, strict: bool = False) -> int:
     """结论到退出码；strict 时把 warn 也当失败。"""
     if verdict == "FAIL":
         return EXIT_FAIL
+    if verdict == "INDETERMINATE":
+        return EXIT_INDETERMINATE
     if verdict == "UNKNOWN":
         return EXIT_UNKNOWN
     if strict and counts.get("warn", 0) > 0:
@@ -90,7 +95,12 @@ def cmd_check(args: argparse.Namespace) -> int:
         package = target
         run_dir = Path(args.out).resolve() if args.out else package.parent / "report"
         result = check_with_guard(
-            package, out_dir=run_dir, with_artwork=not args.no_artwork, resolution_mm=args.resolution
+            package,
+            out_dir=run_dir,
+            with_artwork=not args.no_artwork,
+            resolution_mm=args.resolution,
+            ignore_refdes=args.ignore_refdes,
+            ignore_codes=args.ignore_code,
         )
     else:
         collected = collect_mod.collect(
@@ -103,7 +113,12 @@ def cmd_check(args: argparse.Namespace) -> int:
         package = Path(collected.package_dir)
         run_dir = Path(collected.out_dir) / "report"
         result = check_with_guard(
-            package, out_dir=run_dir, with_artwork=not args.no_artwork, resolution_mm=args.resolution
+            package,
+            out_dir=run_dir,
+            with_artwork=not args.no_artwork,
+            resolution_mm=args.resolution,
+            ignore_refdes=args.ignore_refdes,
+            ignore_codes=args.ignore_code,
         )
 
     report = result.report
@@ -147,7 +162,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     print(_summary(result.report))
     for f in result.report.findings:
         print(f"  [{f.severity:7}] {f.code:28} {f.message}")
-    return EXIT_PASS if result.report.verdict != "FAIL" else EXIT_FAIL
+    return _exit_code_for(result.report)
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
@@ -241,6 +256,20 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--json", action="store_true", help="额外输出 JSON 明细")
     k.add_argument("--strict", action="store_true", help="严格模式：有 warn 也按失败返回退出码 2")
     k.add_argument("--bundle", action="store_true", help="额外打一个离线证据包 zip（报告产物 + 制造包 + 清单）")
+    k.add_argument(
+        "--ignore-refdes",
+        action="append",
+        default=[],
+        metavar="PATTERN",
+        help="按位号排除（glob 模式，可重复），例如 M* 或 TP*；被排除的条目会以 info 记录",
+    )
+    k.add_argument(
+        "--ignore-code",
+        action="append",
+        default=[],
+        metavar="CODE",
+        help="按问题代码排除（可重复），例如 CPL_POSITION_MISMATCH；被排除的条目会以 info 记录",
+    )
     k.set_defaults(func=cmd_check)
 
     s = sub.add_parser("selftest", help="用仓库内置真实样本跑一遍（离线）")

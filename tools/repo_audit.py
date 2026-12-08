@@ -1,4 +1,5 @@
 """仓库一致性自检：文档链接、数字、版本、脱敏与关键文件。
+# 注：docs/verdict-standard.md 是投板判定标准（2026-12 外部实测后新增）
 
 为什么放进 CI：这个仓库的核心卖点是「证据可复核」，文档里写错一个数字、留一处本机路径，
 都会让评审对结论打折扣。把「文档与代码一致」变成机器检查，比人工复核可靠。
@@ -127,8 +128,10 @@ def check_files(problems: list[str]) -> None:
         "docs/evidence/readme-walkthrough.md",
         "docs/evidence/more-boards.md",
         "docs/evidence/real-board-pour-cpl.md",
+        "docs/evidence/mature-board-recall.md",
         "docs/results.md",
         "docs/evaluation.md",
+        "docs/verdict-standard.md",
         "signoff/batch.py",
         "signoff/bundle.py",
         "signoff/pdf.py",

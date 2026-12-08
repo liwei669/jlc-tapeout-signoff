@@ -24,6 +24,9 @@ class BoardComponent:
     footprint: str = ""
     pads: tuple[Pin, ...] = ()
     source: str = "pcb_components"
+    # PCB 器件属性里的"是否进 BOM"。选贴/不贴件（安装孔、测试点、选贴容阻）这里是 False，
+    # 它们本来就不该出现在 BOM 里；早期版本忽略这个字段，导致成片假"BOM 缺料"。
+    add_into_bom: bool = True
 
 
 @dataclass
@@ -37,6 +40,10 @@ class ComponentTable:
 
     def refdes_set(self) -> set[str]:
         return {c.refdes for c in self.components if c.refdes}
+
+    def not_in_bom(self) -> set[str]:
+        """标记为不进 BOM 的位号（addIntoBom=false）。"""
+        return {c.refdes for c in self.components if c.refdes and not c.add_into_bom}
 
 
 def parse_components_json(payload: dict, source: str = "pcb_components") -> ComponentTable:
@@ -70,6 +77,9 @@ def parse_components_json(payload: dict, source: str = "pcb_components") -> Comp
         fp = raw.get("footprint")
         if isinstance(fp, dict):
             footprint = (fp.get("name") or "").strip()
+        # addIntoBom 可能缺失（老导出包），缺失时按 True 处理，保持旧行为
+        add_into_bom = raw.get("addIntoBom")
+        add_into_bom = True if add_into_bom is None else bool(add_into_bom)
         table.components.append(
             BoardComponent(
                 refdes=refdes,
@@ -80,6 +90,7 @@ def parse_components_json(payload: dict, source: str = "pcb_components") -> Comp
                 footprint=footprint,
                 pads=pads,
                 source=source,
+                add_into_bom=add_into_bom,
             )
         )
     return table

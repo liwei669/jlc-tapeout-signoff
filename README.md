@@ -63,15 +63,42 @@ MCP 配置（Claude Desktop / Cursor / VS Code 通用，路径换成实际值）
 | --- | --- |
 | **它回答什么问题** | 交给板厂的这包制造文件，做出来的板子连接是不是设计意图那个样子 |
 | **和 DRC / IPC-356 的区别** | 那两个都在 EDA 内部、由同一个导出器生成；本工具从 Gerber/钻孔反推物理铜连通性，导出器错时能独立发现 |
-| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、152 个离线用例、单板完整产物 1.45–1.85s |
+| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、168 个离线用例、单板完整产物 1.45–1.85s |
 | **一条命令** | `python -m signoff selftest`（离线，不需要 EDA，不需要联网） |
 | **产物** | 带坐标的 JSON/Markdown/HTML 报告、板面证据图、每条问题的 4 倍放大定位图、一页 A4 签核单 PDF、可归档的离线证据包 |
-| **最近更新** | v0.4.1：铺铜直连识别（`ARTWORK_POUR_CONNECTED`）与 CPL 位姿口径修正（`CPL_POSE_ORIGIN_MISMATCH`），外部真实板实测从 `FAIL` 修正为 `PASS_WITH_WARNINGS`；记录见 [real-board-pour-cpl](docs/evidence/real-board-pour-cpl.md) |
+| **最近更新** | v0.5.0：先按**角色**分类再检查（不贴件/安装孔/测试点/无号模块），新增**不可判（INDETERMINATE）**结论——模型算不出来时不再硬判 FAIL；判定标准见 [投板判定标准](docs/verdict-standard.md) |
 | **接口** | CLI 六条子命令（collect / check / selftest / benchmark / batch / explain）+ stdio MCP 服务 5 个工具（Claude Desktop / Cursor / VS Code 可直接接） |
 
 - **只读**：导出前复制工程副本，前后各做一次 SHA256 快照，原工程零改动。
 - **离线**：`check`、`selftest`、`benchmark` 只读制造包，不需要 EDA 在运行，也不需要联网。
 - **可自证失效**：40 个真实缺陷注入变异体，召回 40/40，干净板误报 0 条。
+
+## 判定标准：什么才算"可以投"
+
+> **可以投 = 没有已证实的缺陷，并且没有"判不了"的检查项。**
+
+四种结论，头一次把"工具算不出来"从"板子有问题"里拆出来：
+
+| 结论 | 含义 | 退出码 | 能不能投 |
+| --- | --- | --- | --- |
+| `PASS` | 没有 blocker/error/warn | 0 | 可以投（设计源一致性意义上） |
+| `PASS_WITH_WARNINGS` | 只有 warn，需人工确认 | 0 | 确认 warn 后可投 |
+| `INDETERMINATE` | 没有已证实缺陷，但有检查项这次判不了 | **4** | 不能直接投：先人工确认"不可判项" |
+| `FAIL` | 存在 blocker 或 error | 2 | 不能投 |
+
+判定前先给器件和焊盘**打角色标签**，每条规则只检查自己该管的角色：
+
+| 角色 | 判定依据 | 进 BOM 对账 | 查焊盘完整性 |
+| --- | --- | --- | --- |
+| 电气件 | 默认 | 是 | 是 |
+| 不贴/选贴件 | PCB 属性 `addIntoBom=false` | 否 | 是（铜是真实的） |
+| 测试点 | 位号 TP/MT 且无焊盘号 | 否 | 是 |
+| 结构件/安装孔 | 封装名（MountingHole/NPTH/SMD_BD…）或多焊盘全无焊盘号 | 否 | 否（孔环不是焊盘） |
+
+这套规则来自真实开源板的误报复盘：SF32 核心板 20 条"BOM 缺料"全是 `addIntoBom=false` 的安装孔/测试点/选贴件；
+LCD 板 18 条"焊盘缺失"全落在四角结构孔。**先判断对象是什么，再决定要不要检查。**
+
+完整的放行清单、已知误报表、回归方法见 **[投板判定标准](docs/verdict-standard.md)**。
 
 ## 1. 为什么不是又一个 DRC
 
@@ -147,7 +174,7 @@ html: ...\index.html
 png: ...\board.png
 ```
 
-退出码：`0` 通过（PASS 或 PASS_WITH_WARNINGS）；`2` 失败（有 error/blocker，或基准退化）；`3` 未知（签核流程自身异常）。`collect` 的工程不存在、CLI 找不到等工具错误返回 `1`。
+退出码：`0` 通过（PASS 或 PASS_WITH_WARNINGS）；`4` 不可判（INDETERMINATE，有检查项这次判不了，需人工确认）；`2` 失败（有 error/blocker，或基准退化）；`3` 未知（签核流程自身异常）。`collect` 的工程不存在、CLI 找不到等工具错误返回 `1`。
 
 第一次用请先看 [使用手册](docs/usage.md)（从装环境到读报告的完整流程）。
 
@@ -299,12 +326,12 @@ S3 的物理反推：
 | --- | --- | --- | --- |
 | CH224K 诱骗模块 | 13 网络、51 引脚、53 焊盘、14 器件 | PASS | 0 条 |
 | 降压电源板（MP4573/MP20051） | 19 网络、102 引脚、109 焊盘、48 器件 | PASS_WITH_WARNINGS | warn 75、info 2 |
-| 多层控制板 | 43 网络、152 引脚、158 焊盘、37 器件 | PASS_WITH_WARNINGS | warn 4、info 1 |
+| 多层控制板 | 43 网络、168 引脚、158 焊盘、37 器件 | PASS_WITH_WARNINGS | warn 4、info 1 |
 
 如实说明：三块板都能完成导出并给出判定，但只有 CH224K 做到 0 问题。另外两块是有条件通过：
 
 - MP4573：artwork 与设计侧在 24 个网络上冲突（冲突比 1.26），触发置信度门控，13 条 `ARTWORK_SHORT` 与 11 条 `ARTWORK_OPEN` 全部降为 warn，另加一条 `ARTWORK_MODEL_LOW_CONFIDENCE`；其余是 30 条 `CPL_POSITION_MISMATCH`、5 条 `S1_S2_PIN_EXTRA`、5 条 `S1_S2_PIN_MISSING`、5 条 `S1_S2_NET_ONLY_IN_ONE_SOURCE`、4 条 `S1_S2_TOPOLOGY_MISMATCH`、1 条 `ARTWORK_PAD_OFFSET`、2 条 info。这块板的铺铜写法让连通性模型不适用，工具选择明说不可判，而不是硬判。
-- 多层控制板：IPC-356 只覆盖 76.9% 的引脚（113/152），触发 `IPC_COVERAGE_PARTIAL`（warn）并只对交集对账；另有 3 条 `CPL_POSITION_MISMATCH`（LCD1 差 16.5mm、U4 差 26.1mm、U5 差 1.2mm，均为封装原点口径）和 1 条 `ARTWORK_OPEN_SKIPPED`（info）。
+- 多层控制板：IPC-356 只覆盖 76.9% 的引脚（113/168），触发 `IPC_COVERAGE_PARTIAL`（warn）并只对交集对账；另有 3 条 `CPL_POSITION_MISMATCH`（LCD1 差 16.5mm、U4 差 26.1mm、U5 差 1.2mm，均为封装原点口径）和 1 条 `ARTWORK_OPEN_SKIPPED`（info）。
 
 ### 5.5 真实运行输出示例
 
@@ -379,7 +406,7 @@ S3 的物理反推：
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 40/40，召回 100%，15 种类型分类型均 100% | 已达成 |
 | 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.85s；核心签核约 100 到 160ms（随机器负载浮动） | 已达成 |
 | 全新克隆可复现 | 新克隆 + 新 venv + `pip install -r requirements.txt` 后，测试/自检/基准/签核/批量/证据包全部跑通 | 独立临时目录实测通过（89 文件、1.61 MB），记录见 `docs/evidence/fresh-clone-check.md` | 已达成 |
-| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 152 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
+| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 168 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出并给出判定，另有 4 层板实测 | 三块 2 层真实板 + 三块 4 层样例板均完成导出与判定；4 层结果与假设见 `docs/evidence/multilayer-boards.md` | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
@@ -396,6 +423,8 @@ S3 的物理反推：
 7. 目前试跑过 3 块 2 层真实工程（1 块 PASS、2 块 PASS_WITH_WARNINGS）与 10 块多层样例工程（4 层 ×6、6 层 ×2、8 层 ×2；9 块 PASS_WITH_WARNINGS、1 块源侧差异）。样本仍不算多，泛化性有限。
 8. 多层板的跨层判定按「通孔连通所有铜层」的假设处理：内层铜已参与连通性建模，但盲孔、埋孔、背钻没有建模；铜层数超过 2 层时会显式报 `STACKUP_MULTILAYER_ASSUMPTION`（warn），若板上有盲埋孔，跨层结论需人工复核。
 9. 过孔测试点按位号前缀 `VIA` 识别为采样点，依赖导出器命名习惯；若导出器改用其它位号命名，可能被当成普通引脚参与比对。
+10. 角色分类是启发式的：封装名像结构件、或"多焊盘但全部无焊盘号"会被判为结构件并跳过焊盘完整性检查；如果真实电气件恰好长这样，该件的焊盘结论会缺失（报告里 `BOM_SCOPE_EXCLUDED` 与 `device_roles` 可查）。用 `--ignore-refdes` / `--ignore-code` 可以显式排除，排除项一律以 info 记录，不静默少检。
+11. `INDETERMINATE` 表示"这次判不了"，需要人工确认后才能投板；它不是通过。用 `tools/board_regression.py` 在带标签的板集上统计误报/漏判，比单块板的结论更有说服力。
 
 ## 8. CLI 参数与退出码
 
@@ -410,6 +439,7 @@ python -m signoff --help
 | `selftest` | 用内置真实样本离线跑一遍 | 不需要 |
 | `benchmark` | 缺陷注入基准，输出召回、误报、耗时 | 不需要 |
 | `batch` | 批量签核：递归找出目录下所有制造包，逐块出报告并写汇总表 | 不需要 |
+| `board_regression`（tools/） | 在带标签的板集上统计误报率与漏判 | 不需要 |
 | `explain` | 查问题代码的中文含义，可只查一个或列全部 | 不需要 |
 
 | 子命令 | 参数 | 说明 |
@@ -428,6 +458,8 @@ python -m signoff --help
 | | `--limit` | 终端最多显示多少条问题，默认 30 |
 | | `--json` | 额外输出 JSON 明细 |
 | `--strict` | 严格模式：存在 warn 也返回退出码 2，便于流水线做零告警门禁 |
+| `--ignore-refdes M*` | 按位号 glob 排除（可重复），例如安装孔/测试点；排除项以 `SCOPE_IGNORED`(info) 记录 |
+| `--ignore-code CODE` | 按问题代码排除（可重复），例如 `CPL_POSITION_MISMATCH`；排除项同样以 info 记录 |
 | `--bundle` | 额外打一个离线证据包 zip：报告产物 + 定位图 + 一页签核单 + 制造包原件 + 带 SHA256 的清单 |
 | `selftest` | `--out` | 报告输出目录，默认写在样本目录旁边 |
 | `benchmark` | `target` | 制造包目录，默认用内置样本 |
@@ -443,6 +475,7 @@ python -m signoff --help
 | --- | --- |
 | 0 | 通过：verdict 为 `PASS` 或 `PASS_WITH_WARNINGS`；`selftest`、`collect` 成功也是 0 |
 | 2 | 失败：存在 error 或 blocker，verdict 为 `FAIL`；`benchmark` 在召回低于 80% 或干净板有 error 时也返回 2 |
+| **4** | **不可判**：verdict 为 `INDETERMINATE`——没有已证实缺陷，但有检查项这次判不了（平面层建模失效等），需人工确认；与 2 分开，流水线才能区分"板子有问题"和"这次判不了" |
 | 3 | 未知：verdict 为 `UNKNOWN`，通常意味着签核流程自身异常，报告里会有 `SIGNOFF_CRASH` 与堆栈 |
 | 1 | 工具自身错误：工程不存在、CLI 找不到、导出超时等，当前行为是 Python traceback |
 
@@ -574,7 +607,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | --- | --- |
 | 独立公开仓库 | 本仓库只包含投板签核工具（`signoff/`、`signoff_mcp.py`、测试、文档、`demo/`），不携带其它产品代码 |
 | 提交记录 | 按里程碑分批提交：导出链路、artwork 反推、拓扑比对、缺陷注入基准、文档与演示脚本；每一步都能用命令复现 |
-| ≥3 个可运行用例 | 152 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
+| ≥3 个可运行用例 | 168 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
 | 真实 I/O | 三块真实嘉立创EDA 工程导出并判定（结果见第 5 节），内置 CH224K 真实制造包快照供离线复现 |
 | 异常处理 | 制造包缺文件 → `SIGNOFF_CRASH`（blocker）+ 退出码 2，报告仍生成；工程路径不存在 → 退出码 1，与「板子不合格」区分 |
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |

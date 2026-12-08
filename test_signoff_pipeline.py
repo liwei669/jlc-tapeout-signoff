@@ -43,13 +43,15 @@ class PipelineTest(unittest.TestCase):
         stats: dict = {}
         gated = _gate_artwork([three], graph, stats)
         self.assertEqual(stats.get("artwork_gate_reason"), "multi_net_short")
-        self.assertEqual({f.severity for f in gated}, {"warn"})
+        # 门控后 artwork 的 error 变 info（判不了），并追加一条 ARTWORK_MODEL_LOW_CONFIDENCE(warn)
+        self.assertEqual({f.severity for f in gated}, {"info", "warn"})
+        self.assertIn("ARTWORK_MODEL_LOW_CONFIDENCE", {f.code for f in gated})
 
         two = Finding(code="ARTWORK_SHORT", severity="blocker", message="两网络短路", net="A + B")
         noisy_stats = {"artwork": {"plated_holes": 100, "holes_conflict": 60}}
         gated_noisy = _gate_artwork([two], graph, noisy_stats)
         self.assertEqual(noisy_stats.get("artwork_gate_reason"), "hole_conflict")
-        self.assertEqual({f.severity for f in gated_noisy}, {"warn"})
+        self.assertEqual({f.severity for f in gated_noisy}, {"info", "warn"})
 
         clean_stats = {"artwork": {"plated_holes": 100, "holes_conflict": 5}}
         kept = _gate_artwork([two], graph, clean_stats)

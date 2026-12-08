@@ -371,13 +371,14 @@ class ArtworkGateTests(unittest.TestCase):
         self.assertEqual(stats["artwork_conflict_ratio"], 0.15)
         self.assertIs(stats["artwork_gated"], True)
         self.assertEqual(len(result), len(findings) + 1)
-        # 原来那段 finding 顺序不变，但 artwork 的 blocker/error 全变 warn
+        # 原来那段 finding 顺序不变，但 artwork 的 blocker/error 全变 info
+        # （门控后这些结论"判不了"，既不是缺陷也不是通过，交给报告里的不可判清单）
         self.assertEqual(
             [(finding.code, finding.severity) for finding in result[: len(findings)]],
             [
-                ("ARTWORK_SHORT", "warn"),
-                ("ARTWORK_OPEN", "warn"),
-                ("ARTWORK_OPEN", "warn"),
+                ("ARTWORK_SHORT", "info"),
+                ("ARTWORK_OPEN", "info"),
+                ("ARTWORK_OPEN", "info"),
                 ("ARTWORK_PAD_COVERAGE", "warn"),
                 ("S1_S2_TOPOLOGY_MISMATCH", "warn"),
             ],

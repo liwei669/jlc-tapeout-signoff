@@ -282,12 +282,17 @@ class Finding:
 @dataclass
 class Report:
     project: str
-    verdict: str = "UNKNOWN"  # PASS | FAIL | UNKNOWN
+    # PASS | PASS_WITH_WARNINGS | INDETERMINATE | FAIL | UNKNOWN
+    # INDETERMINATE = 没有已证实的缺陷，但有检查项这次判不了（例如平面层建模失效），
+    # 必须人工确认后才能投板；它不等于 PASS，也不等于 FAIL。
+    verdict: str = "UNKNOWN"
     findings: list[Finding] = field(default_factory=list)
     stats: dict = field(default_factory=dict)
     inputs: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     generated_at: str = ""
+    # 本次判不了的检查项：[{"code": 原因码, "scope": 范围, "reason": 说明, "evidence": {...}}]
+    unjudged: list[dict] = field(default_factory=list)
 
     def add(self, finding: Finding) -> None:
         self.findings.append(finding)
@@ -306,12 +311,26 @@ class Report:
     def finalize(self) -> "Report":
         counts = self.counts()
         if counts.get("blocker") or counts.get("error"):
+            # 已证实的缺陷优先：即使有判不了的项，结论也是 FAIL
             self.verdict = "FAIL"
+        elif self.unjudged:
+            # 没有已证实缺陷，但有检查项这次判不了 → 不可判，不是通过
+            self.verdict = "INDETERMINATE"
         elif counts.get("warn"):
             self.verdict = "PASS_WITH_WARNINGS"
         else:
             self.verdict = "PASS"
         return self
+
+    def mark_unjudged(self, code: str, scope: str, reason: str, evidence: dict | None = None) -> None:
+        """登记一个"这次判不了"的检查项；去重按 (code, scope)。"""
+        key = (code, scope)
+        for item in self.unjudged:
+            if (item.get("code"), item.get("scope")) == key:
+                return
+        self.unjudged.append(
+            {"code": code, "scope": scope, "reason": reason, "evidence": evidence or {}}
+        )
 
 
 def merge_pads(*tables: PadTable) -> PadTable:
