@@ -729,6 +729,28 @@ def _timed(stats: dict, key: str, fn):
         stats[f"{key}_ms"] = int((time.time() - t0) * 1000)
 
 
+def _multi_board_scope(data: PackageData) -> dict | None:
+    """多 Board/多 PCB 工程：原理图网表覆盖整个工程，与单板 PCB 不是一一对应。
+
+    实测 09_RK3588_8L（45MB 工程，4 个 Board / 4 个 PCB）只导出其中一个 PCB，
+    S1 有 4345 个引脚而 S2 只有 490 个焊盘，直接对账会刷出 793 条“仅一侧存在”，
+    并误报 90 条同名网络拓扑差异。这类工程只能做“单板子集”检查：
+    跳过 S1↔S2 与 S1↔artwork 的设计侧对账，改用 PCB 焊盘划分做 artwork 对照。
+    """
+    info = getattr(data, "pcb_info", None) or {}
+    boards = info.get("boards") or []
+    pcbs = info.get("pcbs") or []
+    if len(boards) <= 1 and len(pcbs) <= 1:
+        return None
+    current = info.get("current") or {}
+    return {
+        "boards": len(boards),
+        "pcbs": len(pcbs),
+        "chosen": current.get("name") or "",
+        "board": current.get("board") or "",
+    }
+
+
 def run_check_data(
     data: PackageData,
     *,
@@ -757,9 +779,29 @@ def run_check_data(
         }
     )
 
+    # 多 Board 工程只导出了其中一个 PCB：S1 覆盖整个工程，不能和单板对账
+    multi_scope = _multi_board_scope(data)
+    s2_graph = graph_from_pads(pads.pads, source="pcb_pads") if pads else None
+    if multi_scope:
+        stats["multi_board"] = multi_scope
+        report.findings.append(
+            Finding(
+                code="MULTI_BOARD_PARTIAL",
+                severity="warn",
+                message=(
+                    f"工程含 {multi_scope['boards']} 个 Board / {multi_scope['pcbs']} 个 PCB，"
+                    f"本包只含其中的 {multi_scope['chosen'] or '一个 PCB'}"
+                    "（原理图网表覆盖整个工程）；本次跳过 S1↔S2 与设计侧网表对账，"
+                    "artwork 改用 PCB 焊盘划分对照，结论只覆盖该 PCB"
+                ),
+                expected="单 Board 工程或按 Board 分别导出",
+                actual=f"{multi_scope['boards']} Board / {multi_scope['pcbs']} PCB",
+                evidence=multi_scope,
+            )
+        )
+
     # 源侧一致性
-    if s1 and pads:
-        s2_graph = graph_from_pads(pads.pads, source="pcb_pads")
+    if s1 and s2_graph and not multi_scope:
         report.findings.extend(_timed(stats, "topology_s1_s2", lambda: _check_topology(s1, s2_graph)))
         # 引脚级差异只作提示：两极元件脚号镜像、位号命名差异都会落到这里
         findings = _timed(stats, "compare_s1_s2", lambda: compare.compare_graphs(s1, s2_graph, "S1", "S2"))
@@ -786,9 +828,11 @@ def run_check_data(
                     evidence={"grid": conn.stats.get("grid"), "layers": conn.stats.get("layers")},
                 )
             )
-        art = _timed(stats, "compare_s1_artwork", lambda: _artwork_findings(s1, conn))
+        design_graph = None if multi_scope else s1
+        compare_graph = design_graph or s2_graph
+        art = _timed(stats, "compare_s1_artwork", lambda: _artwork_findings(compare_graph, conn))
         art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc)))
-        report.findings.extend(_gate_artwork(art, s1, stats))
+        report.findings.extend(_gate_artwork(art, compare_graph, stats))
         data.artwork = conn  # type: ignore[attr-defined]
 
     # 生产文件与工艺

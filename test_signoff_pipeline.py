@@ -490,5 +490,52 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(small.stats["resolution_mm"], 0.05)
 
 
+
+    def test_multi_board_scope_detection(self):
+        """多 Board/多 PCB 工程要识别出来，单板工程不能误判。"""
+        from types import SimpleNamespace
+
+        from signoff.check import _multi_board_scope
+
+        single = SimpleNamespace(pcb_info={"boards": [{"name": "Board1"}], "pcbs": [{"name": "PCB1"}], "current": {"name": "PCB1"}})
+        self.assertIsNone(_multi_board_scope(single))
+        empty = SimpleNamespace(pcb_info={})
+        self.assertIsNone(_multi_board_scope(empty))
+
+        multi = SimpleNamespace(
+            pcb_info={
+                "boards": [{"name": "B1"}, {"name": "B2"}, {"name": "B3"}, {"name": "B4"}],
+                "pcbs": [{"name": "PCB1"}, {"name": "PCB2"}, {"name": "PCB3"}, {"name": "PCB4"}],
+                "current": {"name": "PCB2", "board": "B4"},
+            }
+        )
+        scope = _multi_board_scope(multi)
+        self.assertIsNotNone(scope)
+        self.assertEqual(scope["boards"], 4)
+        self.assertEqual(scope["pcbs"], 4)
+        self.assertEqual(scope["chosen"], "PCB2")
+
+    def test_multi_board_package_skips_s1_comparison(self):
+        """多 Board 包不再拿项目级网表跟单板对账，而是显式报 MULTI_BOARD_PARTIAL。"""
+        from signoff.check import run_check_data
+        from signoff.package import load_package
+
+        data = load_package(self.package)
+        data.pcb_info = {
+            "boards": [{"name": "B1"}, {"name": "B2"}],
+            "pcbs": [{"name": "PCB1"}, {"name": "PCB2"}],
+            "current": {"name": "PCB1", "board": "B1"},
+        }
+        result = run_check_data(data, with_artwork=False)
+        codes = {f.code for f in result.report.findings}
+        self.assertIn("MULTI_BOARD_PARTIAL", codes)
+        self.assertNotIn("S1_S2_TOPOLOGY_MISMATCH", codes)
+        self.assertNotIn("S1_S2_NET_ONLY_IN_ONE_SOURCE", codes)
+
+        plain = load_package(self.package)
+        result_plain = run_check_data(plain, with_artwork=False)
+        self.assertNotIn("MULTI_BOARD_PARTIAL", {f.code for f in result_plain.report.findings})
+
+
 if __name__ == "__main__":
     unittest.main()

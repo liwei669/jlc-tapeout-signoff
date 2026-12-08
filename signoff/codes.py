@@ -206,6 +206,12 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "severity": "info",
         "meaning": "板面积超过像素上限，为避免内存与耗时爆炸，按面积等比放粗栅格分辨率。",
         "hint": "细于该分辨率的细颈/间隙可能漏检；需要高精度时对大板单独切区域签核。"
+    },
+    "MULTI_BOARD_PARTIAL": {
+        "category": "网表一致性",
+        "severity": "warn",
+        "meaning": "工程含多个 Board/PCB，本制造包只包含其中一个 PCB，原理图网表却覆盖整个工程。",
+        "hint": "本次跳过 S1↔S2 与设计侧对账，artwork 改用 PCB 焊盘划分；需要完整对账请按 Board 分别导出。"
     }
 }
 

@@ -38,6 +38,8 @@ class PackageData:
     inputs: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)
+    # 导出时的工程结构（Board/PCB 列表）；多 Board 工程要靠它判断对账口径
+    pcb_info: dict = field(default_factory=dict)
 
     def clone(self) -> "PackageData":
         import copy
@@ -202,6 +204,10 @@ def load_package(package: Path | str) -> PackageData:
     data.cpl = manufacturing.parse_cpl_csv(read_text_any(package / "cpl.csv"), source="cpl")
     data.bom = manufacturing.parse_bom_csv(read_text_any(package / "bom.csv"), source="bom")
     data.stackup = _load_json(package / "stackup.json")
+    pcb_info_path = package / "pcb_info.json"
+    if pcb_info_path.exists():
+        data.inputs["pcb_info.json"] = {"size": pcb_info_path.stat().st_size, "sha256": _sha256(pcb_info_path)}
+        data.pcb_info = _load_json(pcb_info_path)
 
     # 器件位姿是可选源：老制造包里没有时，贴片旋转/位置只能降级为不校验
     comp_path = package / "components.json"

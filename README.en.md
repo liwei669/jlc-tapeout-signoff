@@ -20,7 +20,7 @@ CLI entry point: `python -m signoff`. Python package: `signoff`. MIT licensed.
 | --- | --- |
 | **The question it answers** | Does the board built from this fabrication package have the connectivity the design intends |
 | **Why not DRC / IPC-356** | Both live inside the EDA and are produced by the same exporter; this tool reconstructs physical copper connectivity from Gerber and drill data, so it can catch exporter mistakes independently |
-| **Numbers** | 36/36 defect mutants detected, 0 false positives on a clean board, 141 offline tests, 1.45–1.56 s for a full set of artifacts per board |
+| **Numbers** | 36/36 defect mutants detected, 0 false positives on a clean board, 143 offline tests, 1.45–1.56 s for a full set of artifacts per board |
 | **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
 | **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
 | **Interfaces** | Five CLI subcommands plus a stdio MCP server (Claude Desktop / Cursor / VS Code) |
@@ -150,6 +150,7 @@ Severity: `blocker` means the board demonstrably comes out wrong and the line mu
 | `ARTWORK_PAD_POSITION` | error | Gerber pad flash position differs from IPC coordinates by more than 0.05 mm | S2.5+S3 |
 | `ARTWORK_MODEL_LOW_CONFIDENCE` | warn | Low modelling confidence: this round's artwork conclusions are downgraded | S3 |
 | `RASTER_RES_COARSENED` | info | Board too large: raster resolution was coarsened automatically | S3 |
+| `MULTI_BOARD_PARTIAL` | warn | Multi-board project: only one PCB is exported, project-wide netlist comparison skipped | S1/S2 |
 | `CPL_COMPONENT_MISSING` | error | The PCB has a component but the pick-and-place data does not (would be left unplaced) | S4 |
 | `CPL_COMPONENT_EXTRA` | warn | The pick-and-place data has a component but the PCB poses do not | S4 |
 | `CPL_POSITION_MISMATCH` | warn | Pick-and-place position differs from the PCB pose by more than 0.1 mm (footprint origin convention) | S4 |
@@ -281,6 +282,7 @@ Measured on user-provided LCEDA 4/6/8-layer sample projects (projects and packag
 | 4-layer supercap welder | 13 / 46 / 154 | FAIL error=1 warn=172 | 8.8 s | one source-side topology difference; 46% artwork conflicts triggered the gate |
 | 6-layer FPGA core board | 752 pins | FAIL error=2 warn=40 | 8.7 s | two source-side topology differences (GND/VCC3.3V, needs review); mega-short gate fired |
 | 8-layer ZU15EG core board | 3813 pads / 752 nets | PASS_WITH_WARNINGS info=1 warn=100 | 49.8 s | one short touching 652 nets gated as a model failure; time scales with layers/area |
+| 8-layer RK3588 project (4 boards) | 490 pads / 979 vias | PASS_WITH_WARNINGS warn=9 | 3.9 s | multi-board project checked as a single-PCB subset; reports `MULTI_BOARD_PARTIAL` and skips project-wide netlist comparison |
 
 Inner layers do participate: `stats.artwork.layers` on the H616 board is `{top: 492, inner1: 332, inner2: 237, bottom: 268}`.
 
@@ -302,7 +304,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
 | Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 36/36, recall 100%, 100% within each of the 11 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.30–1.39 s; core sign-off 194–245 ms | Met |
-| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 141 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
+| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 143 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real boards exported and judged: 1 PASS, 2 PASS_WITH_WARNINGS (1 with the artwork verdict gated) | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
@@ -487,7 +489,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | --- | --- |
 | Standalone public repository | The repository contains only the tape-out sign-off tool (`signoff/`, `signoff_mcp.py`, tests, docs, `demo/`), with no other product code |
 | Commit history | Committed in milestones: export pipeline, artwork reconstruction, topology comparison, defect-injection benchmark, docs and demo scripts; every step is reproducible with a command |
-| At least 3 runnable cases | 141 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
+| At least 3 runnable cases | 143 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
 | Real I/O | Three real LCEDA Pro projects exported and judged (results in section 5); the real CH224K fabrication package is bundled for offline reproduction |
 | Error handling | Missing fabrication file → `SIGNOFF_CRASH` (blocker) with exit code 2, report still written; missing project path → exit code 1, distinct from “board is bad” |
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |

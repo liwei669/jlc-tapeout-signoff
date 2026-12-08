@@ -15,6 +15,7 @@
   - 6 层：FPGA 核心板 FAIL（error 2，源侧拓扑差异需人工确认），8.7s。
   - 8 层：ZU15EG 核心板 PASS_WITH_WARNINGS（巨型短路按建模失效降级），49.8s。
 - 多 Board 工程导出回退：大工程最多等 60s 枚举 PCB；仍为空则先打开 Board 再枚举；多 Board/多 PCB 写清单警告，不再 `NO_PCB_FOUND`。
+- 多 Board 工程按「单 PCB 子集」检查：报 `MULTI_BOARD_PARTIAL`（warn），跳过项目级 S1↔S2 对账，artwork 改用 PCB 焊盘划分；09_RK3588_8L 由误报 FAIL（error 8）修回 PASS_WITH_WARNINGS（warn 9）。
 
 ### 性能
 
@@ -33,7 +34,7 @@
 - CLI 新增 `explain` 子命令：离线查问题代码含义（单查 / 列全部 / `--json`）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据。
 - 评审期复跑记录 `docs/results.md`；在线示例报告（GitHub Pages，生成脚本 `tools/build_pages.py`）；提交前自检 `tools/pre_submit_check.py` 与清单 `docs/pre-submit-checklist.md`。
 - CI 增加 concurrency（同分支新提交取消旧任务）与 `docs/ci.md`（开发期降噪、分支模型）。
-- 用例 141 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
+- 用例 143 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
 
 ## v0.2.0（2026-12-08）
 
