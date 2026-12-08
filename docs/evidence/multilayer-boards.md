@@ -16,7 +16,7 @@
 | 工程 | 铜层 | 规模 | 结论 | 耗时 | 关键发现 |
 | --- | --- | --- | --- | --- | --- |
 | 07_FPGA_6L | 6 | 752 网络 / 3552 引脚 | `PASS_WITH_WARNINGS` warn=15 | 8.7 s | 多 Board 工程按单 PCB 子集检查（`MULTI_BOARD_PARTIAL`）；巨型短路（187 网络）门控降级 |
-| 10_ZU15EG_8L | 8 | 752 网络 / 3813 焊盘 | `PASS_WITH_WARNINGS` info=1 warn=100 | 49.8 s | 一条短路牵连 652 个网络按建模失效降级；八层连通块 2249–3007 |
+| 10_ZU15EG_8L | 8 | 752 网络 / 3813 焊盘 | `PASS_WITH_WARNINGS` info=1 warn=100 | 49.8 s（按层并行后 35.2 s，见 more-boards.md） | 一条短路牵连 652 个网络按建模失效降级；八层连通块 2249–3007 |
 | 09_RK3588_8L | 8 | 490 焊盘 / 979 过孔（子板 PCB2） | `PASS_WITH_WARNINGS` warn=9 | 3.9 s | 4 Board / 4 PCB 工程，按「单 PCB 子集」检查：跳过 S1↔S2 对账并报 `MULTI_BOARD_PARTIAL` |
 | 01_RK3588_4L | 4 | — | `PASS_WITH_WARNINGS` info=1 warn=61 | 7.4 s | 巨型短路（184 网络）门控降级 |
 | 05_H616_Dev_4L | 4 | — | `PASS_WITH_WARNINGS` info=1 warn=6 | 7.1 s | 巨型短路（119 网络）门控降级 |

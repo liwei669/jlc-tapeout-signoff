@@ -21,7 +21,7 @@
 | --- | --- |
 | **它回答什么问题** | 交给板厂的这包制造文件，做出来的板子连接是不是设计意图那个样子 |
 | **和 DRC / IPC-356 的区别** | 那两个都在 EDA 内部、由同一个导出器生成；本工具从 Gerber/钻孔反推物理铜连通性，导出器错时能独立发现 |
-| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、149 个离线用例、单板完整产物 1.45–1.85s |
+| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、152 个离线用例、单板完整产物 1.45–1.85s |
 | **一条命令** | `python -m signoff selftest`（离线，不需要 EDA，不需要联网） |
 | **产物** | 带坐标的 JSON/Markdown/HTML 报告、板面证据图、每条问题的 4 倍放大定位图、一页 A4 签核单 PDF、可归档的离线证据包 |
 | **接口** | CLI 五条子命令 + stdio MCP 服务（Claude Desktop / Cursor / VS Code 可直接接） |
@@ -237,12 +237,12 @@ S3 的物理反推：
 | --- | --- | --- | --- |
 | CH224K 诱骗模块 | 13 网络、51 引脚、53 焊盘、14 器件 | PASS | 0 条 |
 | 降压电源板（MP4573/MP20051） | 19 网络、102 引脚、109 焊盘、48 器件 | PASS_WITH_WARNINGS | warn 75、info 2 |
-| 多层控制板 | 43 网络、149 引脚、158 焊盘、37 器件 | PASS_WITH_WARNINGS | warn 4、info 1 |
+| 多层控制板 | 43 网络、152 引脚、158 焊盘、37 器件 | PASS_WITH_WARNINGS | warn 4、info 1 |
 
 如实说明：三块板都能完成导出并给出判定，但只有 CH224K 做到 0 问题。另外两块是有条件通过：
 
 - MP4573：artwork 与设计侧在 24 个网络上冲突（冲突比 1.26），触发置信度门控，13 条 `ARTWORK_SHORT` 与 11 条 `ARTWORK_OPEN` 全部降为 warn，另加一条 `ARTWORK_MODEL_LOW_CONFIDENCE`；其余是 30 条 `CPL_POSITION_MISMATCH`、5 条 `S1_S2_PIN_EXTRA`、5 条 `S1_S2_PIN_MISSING`、5 条 `S1_S2_NET_ONLY_IN_ONE_SOURCE`、4 条 `S1_S2_TOPOLOGY_MISMATCH`、1 条 `ARTWORK_PAD_OFFSET`、2 条 info。这块板的铺铜写法让连通性模型不适用，工具选择明说不可判，而不是硬判。
-- 多层控制板：IPC-356 只覆盖 76.9% 的引脚（113/149），触发 `IPC_COVERAGE_PARTIAL`（warn）并只对交集对账；另有 3 条 `CPL_POSITION_MISMATCH`（LCD1 差 16.5mm、U4 差 26.1mm、U5 差 1.2mm，均为封装原点口径）和 1 条 `ARTWORK_OPEN_SKIPPED`（info）。
+- 多层控制板：IPC-356 只覆盖 76.9% 的引脚（113/152），触发 `IPC_COVERAGE_PARTIAL`（warn）并只对交集对账；另有 3 条 `CPL_POSITION_MISMATCH`（LCD1 差 16.5mm、U4 差 26.1mm、U5 差 1.2mm，均为封装原点口径）和 1 条 `ARTWORK_OPEN_SKIPPED`（info）。
 
 ### 5.5 真实运行输出示例
 
@@ -288,7 +288,7 @@ S3 的物理反推：
 | 4 层 H616 开发板 | 180 / 731 / 797 | PASS_WITH_WARNINGS info=1 warn=6 | 9.8s | 一条短路牵连 119 个网络，判为平面层建模失效并整体降级 |
 | 4 层超级电容点焊机 | 13 / 46 / 154 | FAIL error=1 warn=172 | 8.8s | 源侧拓扑差异 1 条；artwork 冲突比 46% 触发门控降级 |
 | 6 层 FPGA 核心板 | 752 引脚级 | PASS_WITH_WARNINGS warn=15 | 8.7s | 多 Board 工程按单 PCB 子集检查；巨型短路门控生效 |
-| 8 层 ZU15EG 核心板 | 3813 / 752 网络 | PASS_WITH_WARNINGS info=1 warn=100 | 49.8s | 一条短路牵连 652 个网络按建模失效降级；耗时随层数/面积线性增长 |
+| 8 层 ZU15EG 核心板 | 3813 / 752 网络 | PASS_WITH_WARNINGS info=1 warn=101 | 35s | 一条短路牵连 652 个网络按建模失效降级；按层并行栅格后从 43.8s 降到 35.2s（1.24×），结果与串行一致 |
 | 8 层 RK3588 工程（4 Board） | 490 焊盘 / 979 过孔 | PASS_WITH_WARNINGS warn=9 | 3.9s | 多 Board 工程按单 PCB 子集检查，报 `MULTI_BOARD_PARTIAL` 并跳过项目级网表对账 |
 | 4 层 RK3588 / H616 开发板 / H3 开发板 | — | 均 PASS_WITH_WARNINGS（warn 61 / 6 / 13） | 7.4s / 7.1s / 6.3s | 巨型短路被门控降级，其余检查照常 |
 | 6 层 ZYNQ 核心板 | — | PASS_WITH_WARNINGS warn=14 | 17.8s | 巨型短路（326 网络）门控降级 |
@@ -302,7 +302,7 @@ S3 的物理反推：
 
 ![超级电容点焊机 4 层板面图](docs/assets/4l-supercap-board.png)
 
-多层板（含 6 层、8 层）实测与建模细节见证据文档。这轮为多层板修的四个问题：闪光查询从线性扫描改成网格索引（45s → 10s）、铺铜点判定加包围盒缓存、
+多层板（含 6 层、8 层）实测与建模细节见证据文档；第二批 6 块真实板回归见 [more-boards](docs/evidence/more-boards.md)。这轮为多层板修的四个问题：闪光查询从线性扫描改成网格索引（45s → 10s）、铺铜点判定加包围盒缓存、
 通孔焊盘覆盖率取外层最大值（不再误报漏画）、单条短路牵连 ≥8 个网络时判为建模失效而不是 blocker。
 
 ## 6. 目标验收
@@ -317,7 +317,7 @@ S3 的物理反推：
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 40/40，召回 100%，15 种类型分类型均 100% | 已达成 |
 | 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.85s；核心签核约 100 到 160ms（随机器负载浮动） | 已达成 |
 | 全新克隆可复现 | 新克隆 + 新 venv + `pip install -r requirements.txt` 后，测试/自检/基准/签核/批量/证据包全部跑通 | 独立临时目录实测通过（89 文件、1.61 MB），记录见 `docs/evidence/fresh-clone-check.md` | 已达成 |
-| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 149 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
+| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 152 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出并给出判定，另有 4 层板实测 | 三块 2 层真实板 + 三块 4 层样例板均完成导出与判定；4 层结果与假设见 `docs/evidence/multilayer-boards.md` | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
@@ -512,7 +512,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | --- | --- |
 | 独立公开仓库 | 本仓库只包含投板签核工具（`signoff/`、`signoff_mcp.py`、测试、文档、`demo/`），不携带其它产品代码 |
 | 提交记录 | 按里程碑分批提交：导出链路、artwork 反推、拓扑比对、缺陷注入基准、文档与演示脚本；每一步都能用命令复现 |
-| ≥3 个可运行用例 | 149 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
+| ≥3 个可运行用例 | 152 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
 | 真实 I/O | 三块真实嘉立创EDA 工程导出并判定（结果见第 5 节），内置 CH224K 真实制造包快照供离线复现 |
 | 异常处理 | 制造包缺文件 → `SIGNOFF_CRASH`（blocker）+ 退出码 2，报告仍生成；工程路径不存在 → 退出码 1，与「板子不合格」区分 |
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |

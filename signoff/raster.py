@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 import math
+import os
+from collections import Counter
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -46,6 +48,8 @@ class RasterConfig:
     pad_sample_radius_mm: float = 0.0
     # 栅格像素上限：超过就按面积等比放粗分辨率，并在报告里声明（防止超大板 OOM）
     max_pixels: int = 8_000_000
+    # 0=自动（大板按层并行）、1=强制串行、N=指定进程数
+    workers: int = 0
 
 
 @dataclass
@@ -649,6 +653,40 @@ def _pour_membership(
     return hits
 
 
+def _resolve_workers(cfg: "RasterConfig", copper: dict, order: list[str]) -> int:
+    """决定是否按层并行。只对大板生效，避免小样本/单测反复付进程启动成本。"""
+    if cfg.workers == 1:
+        return 0
+    env = os.environ.get("SIGNOFF_ARTWORK_WORKERS")
+    if env is not None:
+        try:
+            requested = int(env)
+        except ValueError:
+            requested = 0
+        if requested <= 1 or len(order) < 2:
+            return 0
+        return min(requested, len(order))
+    if cfg.workers and cfg.workers > 1 and len(order) >= 2:
+        return min(cfg.workers, len(order))
+    if len(order) < 6:
+        return 0
+    features = sum(len(copper[name].flashes) + len(copper[name].draws) + len(copper[name].regions) for name in order)
+    if features < 300_000:
+        return 0
+    cpus = os.cpu_count() or 1
+    if cpus < 4:
+        return 0
+    return min(cpus, len(order))
+
+
+def _rasterize_worker(job: tuple) -> tuple:
+    """进程池任务：栅格化 + 连通域标记一层铜。只返回 labels，主进程据此还原 mask。"""
+    image, transform, include_regions = job
+    mask, warns = rasterize(image, transform, include_regions=include_regions)
+    labels, count = label_components(mask)
+    return labels, count, tuple(warns)
+
+
 def build_connectivity(
     images: dict[str, GerberImage],
     drills: list[DrillFile],
@@ -681,13 +719,32 @@ def build_connectivity(
     result = ArtworkConnectivity(pads=pads)
     rasters: dict[str, LayerRaster] = {}
     pours: dict[str, list] = {}
+    # 铺铜区域不直接进栅格：大块铺铜的隔离带/热焊盘在导出文件里写法各异，
+    # 直接按多边形填色容易把本该隔离的网络连起来（假短路）。这里先把
+    # 走线+焊盘画出来做几何连通性，铺铜再按"归属网络"单独合并。
+    layer_results: dict[str, tuple] = {}
+    workers = _resolve_workers(cfg, copper, order)
+    if workers:
+        try:
+            import multiprocessing as mp
+            from concurrent.futures import ProcessPoolExecutor
+
+            jobs = [(copper[name], tr, False) for name in order]
+            with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
+                for name, payload in zip(order, pool.map(_rasterize_worker, jobs)):
+                    layer_results[name] = payload
+        except Exception as exc:  # 进程池不可用时回退串行，判定结果保持一致
+            layer_results = {}
+            result.warnings.append(f"按层并行栅格化不可用，已回退串行（原因：{exc}）")
+    if not layer_results:
+        for name in order:
+            mask, warns = rasterize(copper[name], tr, include_regions=False)
+            labels, count = label_components(mask)
+            layer_results[name] = (labels, count, tuple(warns))
     for name in order:
-        # 铺铜区域不直接进栅格：大块铺铜的隔离带/热焊盘在导出文件里写法各异，
-        # 直接按多边形填色容易把本该隔离的网络连起来（假短路）。这里先把
-        # 走线+焊盘画出来做几何连通性，铺铜再按"归属网络"单独合并。
-        mask, warns = rasterize(copper[name], tr, include_regions=False)
-        labels, count = label_components(mask)
-        rasters[name] = LayerRaster(layer=name, mask=mask, labels=labels, transform=tr, region_count=count, warnings=warns)
+        labels, count, warns = layer_results[name]
+        mask = (labels > 0).astype(np.uint8)
+        rasters[name] = LayerRaster(layer=name, mask=mask, labels=labels, transform=tr, region_count=count, warnings=list(warns))
         result.layer_regions[name] = count
         result.masks[name] = mask
         result.labels[name] = labels
@@ -772,7 +829,10 @@ def build_connectivity(
             for pid in center:
                 votes.setdefault(pid, []).append(pad.net)
     for pid, names in votes.items():
-        pour_net[pid] = max(set(names), key=names.count)
+        # 归属选取必须与 hash 随机化无关：先比票数，票数相同再按网络名字典序取小，
+        # 否则同一个包在不同进程里可能把同一块铺铜归到不同网络，判定结果就不稳定了。
+        counts = Counter(names)
+        pour_net[pid] = max(counts.items(), key=lambda item: (item[1], item[0]))[0]
     for name in order:
         for pid, _ in pour_regions[name]:
             pour_net.setdefault(pid, None)

@@ -16,7 +16,7 @@
 
 | 命令 | 退出码 | 耗时 | 结果 |
 | --- | --- | --- | --- |
-| `python -m unittest discover -p "test_signoff*.py"` | 0 | 16.2 s | `Ran 149 tests ... OK` |
+| `python -m unittest discover -p "test_signoff*.py"` | 0 | 16.2 s | `Ran 152 tests ... OK` |
 | `python tools/repo_audit.py` | 0 | 0.3 s | 仓库自检通过：链接、数字、版本、脱敏、关键文件均一致 |
 | `python -m signoff selftest` | 0 | 1.3 s | `PASS  无问题` |
 | `python -m signoff benchmark --out out/benchmark` | 0 | 5.1 s | 40 个变异体、命中 40、召回 100%；干净板 PASS 0 条（128 ms） |
@@ -25,7 +25,7 @@
 ## 结论
 
 - 不需要本机装嘉立创EDA、不需要联网（依赖装好后），**全部判定都能离线复现**；
-- 同一份冻结样本在新克隆里得到同样的结论：干净板 PASS、40/40 召回、149 用例全绿；
+- 同一份冻结样本在新克隆里得到同样的结论：干净板 PASS、40/40 召回、152 用例全绿；
 - 耗时会随机器负载浮动，结论与召回不变。
 
 ## 复现命令

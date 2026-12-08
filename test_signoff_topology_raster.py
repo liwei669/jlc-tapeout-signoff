@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from signoff.check import _gate_artwork
 from signoff.fixtures import package_dir
@@ -597,3 +598,96 @@ class RealPackageAlignmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenSelectionTest(unittest.TestCase):
+    """开路证据点选择必须与插入顺序无关（hash 随机化下结论稳定）。"""
+
+    def test_isolated_sample_order_independent(self):
+        import sys
+
+        from signoff import check
+        from signoff.models import NetGraph
+
+        pins = [("U1", "1"), ("U1", "2"), ("U2", "1"), ("U2", "2")]
+        graph_a = NetGraph({name: frozenset({pin}) for name, pin in zip(("A", "B"), pins[:2])})
+        graph_b = NetGraph({name: frozenset({pin}) for name, pin in zip(("B", "A"), pins[1::-1])})
+        self.assertEqual(sorted(graph_a.nets), sorted(graph_b.nets))
+
+        # 直接验证排序键：同票数时取节点号最小的那个连通域
+        nodes = {7: [("U2", "1")], 3: [("U1", "2")], 5: [("U1", "1"), ("U2", "2")]}
+        ordered = sorted(nodes.items(), key=lambda kv: (len(kv[1]), kv[0]))
+        gid, isolated = ordered[0]
+        self.assertEqual(gid, 3)
+        self.assertEqual(sorted(isolated), [("U1", "2")])
+
+
+class DeterminismTest(unittest.TestCase):
+    """同一制造包在不同 PYTHONHASHSEED 下必须得到同一结论。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.package = Path(__file__).resolve().parent / "signoff" / "fixtures" / "ch224k"
+
+    def _run(self, seed: str) -> dict:
+        import json
+        import os
+        import subprocess
+        import sys
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONHASHSEED": seed}
+            proc = subprocess.run(
+                [sys.executable, "-m", "signoff", "check", str(self.package), "--out", tmp],
+                cwd=Path(__file__).resolve().parent,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=600,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[-800:])
+            data = json.loads((Path(tmp) / "report.json").read_text(encoding="utf-8"))
+        findings = sorted(
+            (f["code"], f.get("refdes") or "", f.get("pin") or "", round(float(f.get("x") or 0), 3)) for f in data["findings"]
+        )
+        return {"verdict": data["verdict"], "nodes": data["stats"]["artwork"]["nodes"], "findings": findings}
+
+    def test_verdict_stable_across_hash_seeds(self):
+        first = self._run("1")
+        second = self._run("2")
+        self.assertEqual(first, second)
+
+
+class WorkerPolicyTest(unittest.TestCase):
+    """并行栅格只对大板生效，且环境变量可强制关闭。"""
+
+    def test_resolve_workers_policy(self):
+        import os
+
+        from signoff.raster import RasterConfig, _resolve_workers
+        from signoff.package import load_package
+
+        data = load_package(Path(__file__).resolve().parent / "signoff" / "fixtures" / "ch224k")
+        from signoff.raster import _copper_images, COPPER_LAYER_ORDER
+
+        copper = _copper_images(data.images)
+        order = [name for name in COPPER_LAYER_ORDER if name in copper]
+        # 小样本（2 层）永远串行
+        self.assertEqual(_resolve_workers(RasterConfig(), copper, order), 0)
+        # 环境变量强制关闭
+        os.environ["SIGNOFF_ARTWORK_WORKERS"] = "0"
+        try:
+            self.assertEqual(_resolve_workers(RasterConfig(), copper, order), 0)
+        finally:
+            os.environ.pop("SIGNOFF_ARTWORK_WORKERS", None)
+        # 环境变量指定 1 也关闭
+        os.environ["SIGNOFF_ARTWORK_WORKERS"] = "1"
+        try:
+            self.assertEqual(_resolve_workers(RasterConfig(), copper, order), 0)
+        finally:
+            os.environ.pop("SIGNOFF_ARTWORK_WORKERS", None)
+        # cfg.workers=1 强制串行
+        self.assertEqual(_resolve_workers(RasterConfig(workers=1), copper, order), 0)
+
+

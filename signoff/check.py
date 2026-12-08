@@ -59,12 +59,12 @@ def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> l
     findings: list[Finding] = []
     pad_map = _pin_map(conn.pads)
     node_pins: dict[int, list[tuple[str, str]]] = {}
-    for pin, nodes in conn.pad_nodes.items():
+    for pin, nodes in sorted(conn.pad_nodes.items()):
         for gid in nodes:
             node_pins.setdefault(gid, []).append(pin)
 
     # 1) 焊盘在 artwork 上没有铜：漏画焊盘、整层偏出
-    for pin in graph_s1.pins():
+    for pin in sorted(graph_s1.pins()):
         sample = pad_map.get(pin)
         if sample is None or conn.pad_nodes.get(pin):
             continue
@@ -110,19 +110,20 @@ def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> l
     #    只对"每个引脚都能在 artwork 上采到铜"的网络下结论：采样不到的网络
     #    （例如平面网络焊盘未出现在 IPC-356 里）无法判断，跳过并计数。
     skipped_nets = 0
-    for net, pins in graph_s1.nets.items():
+    for net, pins in sorted(graph_s1.nets.items()):
         if len(pins) < 2:
             continue
         if any(p not in pad_map or not conn.pad_nodes.get(p) for p in pins):
             skipped_nets += 1
             continue
         nodes: dict[int, list[tuple[str, str]]] = {}
-        for pin in pins:
+        for pin in sorted(pins):
             for gid in conn.pad_nodes.get(pin, []):
                 nodes.setdefault(gid, []).append(pin)
         if len(nodes) > 1:
-            ordered = sorted(nodes.items(), key=lambda kv: len(kv[1]))
+            ordered = sorted(nodes.items(), key=lambda kv: (len(kv[1]), kv[0]))
             gid, isolated = ordered[0]
+            isolated = sorted(isolated)
             sample = pad_map.get(isolated[0])
             findings.append(
                 Finding(
