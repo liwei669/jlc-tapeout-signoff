@@ -13,7 +13,7 @@
 | 小面积单板检查小于 2 秒 | 单次 `check` 墙钟时间含 artwork 反推与全部产物；大面积板按面积线性增长并如实记耗时 | 2 层小面积板完整 CLI 1.45s 到 1.85s；4 层板实测 1.9s（小）、9.8s、10.1s（约 200mm 见方），见 `docs/evidence/multilayer-boards.md` | 已达成 |
 | 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 143 个 unittest 全绿（`test_signoff_*.py`，含 MCP 服务 9 个，覆盖解析、拓扑比对、栅格、流程、基准）；另有冻结真实样本，`selftest` 与 `benchmark` 离线可复现 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创 EDA 公开扩展 API，不依赖 PCB_Dfm 等私有化构建或云端服务 | 导出只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer.getStackup`、`sys_FileSystem`；`check`、`selftest`、`benchmark` 完全离线 | 已达成 |
-| 多板泛化 | 第二块真实板同样完成导出并给出判定，并至少验证一次多层板 | 三块 2 层真实板 + 三块 4 层样例板 + 6 层 FPGA + 8 层 ZU15EG均完成导出与判定；4 层板的通孔假设与结论见 `docs/evidence/multilayer-boards.md` | 已达成 |
+| 多板泛化 | 第二块真实板同样完成导出并给出判定，并至少验证一次多层板 | 三块 2 层真实板 + 6 块 4 层样例板 + 2 块 6 层 + 2 块 8 层（共 10 块样例板全部完成导出与判定）均完成导出与判定；4 层板的通孔假设与结论见 `docs/evidence/multilayer-boards.md` | 已达成 |
 | 多层板建模 | 内层铜参与连通性建模，盲埋孔假设显式声明 | H616 板 `stats.artwork.layers` 显示四层各自连通块；8 层板八层连通块 2249–3007；多层板统一报 `STACKUP_MULTILAYER_ASSUMPTION`（通孔假设） | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型能各自决定调用签核工具，并对同一制造包得到同一结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各有一条真实调用记录，均自选 `signoff_check_package` 并得到 PASS / 0 问题；记录入库 `docs/evidence/multivendor/`，另有不依赖厂商的协议级记录 `docs/evidence/mcp-client.txt` | 已达成 |
 | 演示视频 | 录屏展示真实 I/O、异常处理与局限性，并带参赛话题 | 5 分钟分镜已写（`docs/demo-script.md`），尚未录制 | 未达成 |

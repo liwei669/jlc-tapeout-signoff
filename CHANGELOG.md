@@ -15,6 +15,7 @@
   - 6 层：FPGA 核心板 FAIL（error 2，源侧拓扑差异需人工确认），8.7s。
   - 8 层：ZU15EG 核心板 PASS_WITH_WARNINGS（巨型短路按建模失效降级），49.8s。
 - 多 Board 工程导出回退：大工程最多等 60s 枚举 PCB；仍为空则先打开 Board 再枚举；多 Board/多 PCB 写清单警告，不再 `NO_PCB_FOUND`。
+- 十个样例板（4 层 ×6、6 层 ×2、8 层 ×2）全部完成导出与判定：8 块 PASS_WITH_WARNINGS、2 块 FAIL（源侧拓扑差异）；多数多层板的 artwork 短路结论被门控降级，报告里明确写“本轮不对 artwork 下结论”。
 - 多 Board 工程按「单 PCB 子集」检查：报 `MULTI_BOARD_PARTIAL`（warn），跳过项目级 S1↔S2 对账，artwork 改用 PCB 焊盘划分；09_RK3588_8L 由误报 FAIL（error 8）修回 PASS_WITH_WARNINGS（warn 9）。
 
 ### 性能

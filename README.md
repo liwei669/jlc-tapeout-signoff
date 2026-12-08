@@ -286,6 +286,10 @@ S3 的物理反推：
 | 6 层 FPGA 核心板 | 752 引脚级 | FAIL error=2 warn=40 | 8.7s | 两个源侧拓扑差异（GND/VCC3.3V，需人工确认）；巨型短路门控生效 |
 | 8 层 ZU15EG 核心板 | 3813 / 752 网络 | PASS_WITH_WARNINGS info=1 warn=100 | 49.8s | 一条短路牵连 652 个网络按建模失效降级；耗时随层数/面积线性增长 |
 | 8 层 RK3588 工程（4 Board） | 490 焊盘 / 979 过孔 | PASS_WITH_WARNINGS warn=9 | 3.9s | 多 Board 工程按单 PCB 子集检查，报 `MULTI_BOARD_PARTIAL` 并跳过项目级网表对账 |
+| 4 层 RK3588 / H616 开发板 / H3 开发板 | — | 均 PASS_WITH_WARNINGS（warn 61 / 6 / 13） | 7.4s / 7.1s / 6.3s | 巨型短路被门控降级，其余检查照常 |
+| 6 层 ZYNQ 核心板 | — | PASS_WITH_WARNINGS warn=14 | 17.8s | 巨型短路（326 网络）门控降级 |
+
+十个样例板（4 层 ×6、6 层 ×2、8 层 ×2）全部完成导出与判定：8 块 PASS_WITH_WARNINGS、2 块 FAIL（源侧拓扑差异）。
 
 内层参与建模的证据：H616 板 `stats.artwork.layers` 为 `{top: 492, inner1: 332, inner2: 237, bottom: 268}`，
 四层各自有连通块计数，金属化孔负责跨层合并。两块 4 层板的证据图：

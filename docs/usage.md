@@ -123,14 +123,16 @@ python -m signoff batch "out\signoff" --out out\batch
 | --- | --- | --- | --- |
 | `ARTWORK_SHORT` | blocker | 两个不同网络被铜连成一块 | 查 Gerber 是否桥连、铺铜是否压错网络 |
 | `ARTWORK_OPEN` | error | 同一网络在 artwork 上断开 | 查线宽、过孔环、焊盘是否漏闪光 |
-| `ARTWORK_PAD_POSITION` | error | 焊盘闪光位置与 IPC 坐标差 >0.15mm | 多半是层偏移或坐标导出错，重导一次再看 |
+| `ARTWORK_PAD_POSITION` | error | 焊盘闪光位置与 IPC 坐标差 >0.05mm | 多半是层偏移或坐标导出错，重导一次再看 |
 | `ARTWORK_PAD_INCOMPLETE` | error | 焊盘上没有自己的闪光（覆盖率 <25%） | 查阻焊/焊盘层导出是否缺 |
 | `CPL_ROTATION_MISMATCH` | error | 贴片旋转角与 PCB 位姿不一致 | 会贴错方向，必须改 CPL |
 | `CPL_POSITION_MISMATCH` | warn | 封装原点口径差 | 大封装天然差几毫米，人工确认即可 |
 | `S1_S2_TOPOLOGY_MISMATCH` | warn/error | 原理图与 PCB 端点连接不一致 | 按位号核对 |
 | `IPC_COVERAGE_PARTIAL` | warn | IPC-356 没覆盖全部引脚（平面网络常无测试点） | 只对交集负责，其余看 artwork |
 | `ARTWORK_MODEL_LOW_CONFIDENCE` | warn | 铺铜/异形铜让连通性模型不适用 | 当轮不下结论，需人工确认 |
-| `STACKUP_MULTILAYER_ASSUMPTION` | warn | 铜层数超过 2 层，内层连通性未校验 | 结论只覆盖外层，内层人工复核 |
+| `STACKUP_MULTILAYER_ASSUMPTION` | warn | 多层板按“通孔连通所有铜层”建模，盲埋孔未建模 | 有盲埋孔时跨层结论人工复核 |
+| `MULTI_BOARD_PARTIAL` | warn | 多 Board 工程只导出了其中一个 PCB | 跳过项目级网表对账；需要完整对账请按 Board 分别导出 |
+| `RASTER_RES_COARSENED` | info | 板面积过大，栅格分辨率被自动放粗 | 细颈判定能力下降，必要时切区域签核 |
 
 查单个代码：`python -m signoff explain ARTWORK_SHORT`；列出全部：`python -m signoff explain`（离线，不需要 MCP 宿主）。
 

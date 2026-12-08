@@ -115,13 +115,15 @@ judges each one, and writes `batch-summary.md` / `batch-summary.json` plus per-b
 | --- | --- | --- | --- |
 | `ARTWORK_SHORT` | blocker | Two different nets joined by copper | Check Gerber for bridges / pour hitting the wrong net |
 | `ARTWORK_OPEN` | error | One net broken in artwork | Check track width, via annular ring, missing pad flash |
-| `ARTWORK_PAD_POSITION` | error | Flash position differs from IPC coordinate by more than 0.15 mm | Usually a layer shift or export offset; re-export and re-check |
+| `ARTWORK_PAD_POSITION` | error | Flash position differs from IPC coordinate by more than 0.05 mm | Usually a layer shift or export offset; re-export and re-check |
 | `ARTWORK_PAD_INCOMPLETE` | error | Pad has no flash of its own (coverage below 25%) | Check pad/solder-mask layer export |
 | `CPL_ROTATION_MISMATCH` | error | Placement rotation differs from PCB pose | Parts would be rotated at assembly; fix the CPL |
 | `CPL_POSITION_MISMATCH` | warn | Footprint-origin convention difference | Confirm manually; large packages differ by millimetres |
 | `S1_S2_TOPOLOGY_MISMATCH` | warn/error | Schematic and PCB endpoint connectivity differ | Compare by reference designator |
 | `IPC_COVERAGE_PARTIAL` | warn | IPC-356 does not cover every pin (plane nets often have no test point) | Only the intersection is reconciled; the rest relies on artwork |
-| `STACKUP_MULTILAYER_ASSUMPTION` | warn | More than two copper layers: inner layers are not modelled | Verdict covers outer layers only |
+| `STACKUP_MULTILAYER_ASSUMPTION` | warn | Multilayer board modelled as through-holes connecting all layers; blind/buried vias not modelled | Review cross-layer verdicts by hand if the board has blind/buried vias |
+| `MULTI_BOARD_PARTIAL` | warn | Multi-board project: only one PCB was exported | Project-wide netlist comparison is skipped; export each board separately for a full check |
+| `RASTER_RES_COARSENED` | info | Board too large: raster resolution was coarsened automatically | Fine-neck detection degrades; check large boards region by region if needed |
 
 ### 4.3 Locate a finding back in the EDA
 

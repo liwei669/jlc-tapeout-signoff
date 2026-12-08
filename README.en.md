@@ -283,6 +283,10 @@ Measured on user-provided LCEDA 4/6/8-layer sample projects (projects and packag
 | 6-layer FPGA core board | 752 pins | FAIL error=2 warn=40 | 8.7 s | two source-side topology differences (GND/VCC3.3V, needs review); mega-short gate fired |
 | 8-layer ZU15EG core board | 3813 pads / 752 nets | PASS_WITH_WARNINGS info=1 warn=100 | 49.8 s | one short touching 652 nets gated as a model failure; time scales with layers/area |
 | 8-layer RK3588 project (4 boards) | 490 pads / 979 vias | PASS_WITH_WARNINGS warn=9 | 3.9 s | multi-board project checked as a single-PCB subset; reports `MULTI_BOARD_PARTIAL` and skips project-wide netlist comparison |
+| 4-layer RK3588 / H616 dev / H3 dev | — | all PASS_WITH_WARNINGS (warn 61 / 6 / 13) | 7.4 / 7.1 / 6.3 s | mega-shorts gated; other checks unaffected |
+| 6-layer ZYNQ core board | — | PASS_WITH_WARNINGS warn=14 | 17.8 s | mega-short (326 nets) gated |
+
+All ten sample boards (6 × 4-layer, 2 × 6-layer, 2 × 8-layer) were exported and judged: 8 PASS_WITH_WARNINGS, 2 FAIL (source-side topology differences).
 
 Inner layers do participate: `stats.artwork.layers` on the H616 board is `{top: 492, inner1: 332, inner2: 237, bottom: 268}`.
 
