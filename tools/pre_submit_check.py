@@ -22,7 +22,18 @@ REPO = "liwei669/jlc-tapeout-signoff"
 PAGES_URL = f"https://{REPO.split('/')[0]}.github.io/{REPO.split('/')[1]}/"
 API = f"https://api.github.com/repos/{REPO}"
 HASHTAGS = ("#嘉立创EDA AI生态热身赛", "#嘉立创EDA CLI API AI硬件开发工具生态热身赛")
-UA = {"User-Agent": "tapeout-signoff-pre-submit-check", "Accept": "application/vnd.github+json"}
+def _github_headers() -> dict:
+    """可选携带 GitHub Token（GITHUB_TOKEN / GH_TOKEN），避免匿名 API 限流。"""
+    import os
+
+    headers = {"User-Agent": "tapeout-signoff-pre-submit-check", "Accept": "application/vnd.github+json"}
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+UA = _github_headers()
 
 results: list[tuple[bool, str, str]] = []
 
@@ -169,7 +180,7 @@ def fetch_json(url: str, attempts: int = 3) -> dict | None:
 
 def check_online() -> None:
     repo = fetch_json(API)
-    if repo is None:
+    if not isinstance(repo, dict) or "private" not in repo:
         record(False, "GitHub 仓库可访问", "API 请求失败（网络或仓库状态）")
         return
     record(repo.get("private") is False, "仓库公开", "private=true" if repo.get("private") else "")
@@ -177,11 +188,16 @@ def check_online() -> None:
     topics = repo.get("topics") or []
     record(len(topics) >= 5, "GitHub Topics ≥5", f"当前 {len(topics)} 个")
 
-    releases = fetch_json(f"{API}/releases?per_page=10") or []
+    def as_list(payload: object) -> list:
+        """API 出错时返回的是 {"message": ...} 字典，不能当列表用。"""
+        return payload if isinstance(payload, list) else []
+
+    releases = as_list(fetch_json(f"{API}/releases?per_page=10"))
     record(len(releases) >= 2, "至少两个 Release", "、".join(item.get("tag_name", "") for item in releases))
 
-    runs = fetch_json(f"{API}/actions/runs?per_page=1") or {}
-    runs = runs.get("workflow_runs") or []
+    runs_payload = fetch_json(f"{API}/actions/runs?per_page=1")
+    runs = (runs_payload.get("workflow_runs") if isinstance(runs_payload, dict) else None) or []
+    runs = [item for item in runs if isinstance(item, dict)]
     if runs:
         latest = runs[0]
         record(
