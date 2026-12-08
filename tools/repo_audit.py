@@ -68,7 +68,19 @@ def check_versions(problems: list[str]) -> None:
 def check_sensitive(problems: list[str]) -> None:
     try:
         result = subprocess.run(
-            ["git", "grep", "-n", "-I", "-E", r"C:\\\\Users|C:/Users|ark-[0-9a-f]{8}|sk-[A-Za-z0-9]{16}", "HEAD"],
+            [
+                "git",
+                "grep",
+                "-n",
+                "-I",
+                "-E",
+                r"C:\\\\Users|C:/Users|ark-[0-9a-f]{8}|sk-[A-Za-z0-9]{16}",
+                "HEAD",
+                # 本文件自身带着这些正则，扫描时要排除，否则永远自指
+                "--",
+                ".",
+                ":(exclude)tools/repo_audit.py",
+            ],
             cwd=ROOT,
             capture_output=True,
             text=True,
