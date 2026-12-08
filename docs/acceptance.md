@@ -31,6 +31,8 @@
 | 缺陷注入基准 | `out/benchmark/benchmark.json`、`benchmark.md` | 36 个变异体的期望代码、命中代码、耗时、召回 |
 | 冻结真实样本 | `signoff/fixtures/ch224k/` | 仓库内可直接跑的制造包快照 |
 | 自动化测试 | `test_signoff_*.py` | 133 个用例 |
+| 在线示例报告 | https://liwei669.github.io/jlc-tapeout-signoff/ | 注入桥连后的真实 FAIL 报告（静态页面），评委无需安装即可查看结论、定位图与输入哈希 |
+| 离线证据包 | `out/<项目>/signoff-bundle-*.zip`（`check --bundle`） | 报告产物 + 定位图 + 一页签核单 + 制造包原件 + 带 SHA256 的 manifest |
 | MCP 服务 | `signoff_mcp.py`、`test_signoff_mcp.py` | 服务名 `tapeout-signoff`，工具名与边界见 README 第 10 节（MCP 服务） |
 
 ## 复现命令
