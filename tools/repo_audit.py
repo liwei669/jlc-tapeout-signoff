@@ -99,6 +99,7 @@ def check_files(problems: list[str]) -> None:
         "README.en.md",
         "CHANGELOG.md",
         "docs/usage.md",
+        "docs/usage.en.md",
         "docs/acceptance.md",
         "docs/submission.md",
         "docs/record-card.md",

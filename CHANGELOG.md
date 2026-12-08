@@ -26,7 +26,7 @@
 
 - `integrations/`：Claude Desktop / Cursor / VS Code 三份 MCP 宿主配置与接入说明。
 - 多厂商接入记录：DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条模型自决调用记录，见 `docs/evidence/`。
-- 演示材料：使用手册（30 分钟从装环境到读报告）、5 分钟演示分镜、录屏提词卡、录前预演脚本 `demo/prepare_recording.ps1`、提交页文案。
+- 演示材料：使用手册（中文 `docs/usage.md` 与英文 `docs/usage.en.md`，30 分钟从装环境到读报告）、5 分钟演示分镜、录屏提词卡、录前预演脚本 `demo/prepare_recording.ps1`、提交页文案。
 - 文档图：板面证据图、定位图、HTML 报告截图、一页签核单实图，全部由真实产物渲染。
 
 ### 工程
