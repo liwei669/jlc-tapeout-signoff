@@ -109,6 +109,8 @@ def check_files(problems: list[str]) -> None:
         "demo/prepare_recording.ps1",
         "tools/repo_audit.py",
         "tools/build_pages.py",
+        "tools/pre_submit_check.py",
+        "docs/pre-submit-checklist.md",
         "signoff/batch.py",
         "signoff/bundle.py",
         "signoff/pdf.py",

@@ -55,6 +55,8 @@ IPC-356 只能证明导出器认为它对，artwork 才能证明板厂做出来�
 
 ## 三、提交清单（提交前逐项打勾）
 
+仓库侧可用一条命令自检：`python tools\pre_submit_check.py --online`（本次 20 项全通过）；完整清单见 [提交前清单](pre-submit-checklist.md)。
+
 - [ ] README 首屏给出使用手册入口，评委能在 30 分钟内跑通（`docs/usage.md`）
 
 - [ ] 仓库公开可访问，默认分支 `main`，CI 徽标为绿色
