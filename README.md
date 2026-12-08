@@ -7,7 +7,7 @@
 [![python](https://img.shields.io/badge/python-3.10%20%7C%203.13-blue)](#2-30-秒上手)
 [![release](https://img.shields.io/github/v/release/liwei669/jlc-tapeout-signoff)](CHANGELOG.md)
 
-> **IPC-D-356 测试点文件只能证明「导出器认为它对」。只有把 Gerber/钻孔反推成物理铜连通性（artwork 网表），才能证明「板厂真做出来是对的」。**
+> **IPC-D-356 测试点文件只能证明“导出器认为它对”。只有把 Gerber/钻孔反推成物理铜连通性（artwork 网表），才能证明「板厂真做出来是对的」。**
 
 一条命令把嘉立创EDA工程导出成制造包，再把 Gerber、钻孔、CPL、BOM、IPC-356 与设计侧网表做四源对账，输出带坐标定位的签核报告。
 
