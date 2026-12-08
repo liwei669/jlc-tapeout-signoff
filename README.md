@@ -315,7 +315,7 @@ S3 的物理反推：
 | 三方网表等价可判定，好板零误报 | S1/S2 端点拓扑 0 差异，S2/IPC-356 在覆盖率 100% 下网表 0 差异；好板 0 error / 0 warn | CH224K `结论：PASS  无问题`，0 条 finding | 已达成 |
 | 从制造文件反推物理连通性，检出开路与短路 | 桥连、孔偏移、漏孔等注入缺陷全部命中 | `short_bridge` 4/4、`drill_shift` 4/4、`drill_delete` 1/1、`pad_missing` 4/4 | 已达成 |
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 40/40，召回 100%，15 种类型分类型均 100% | 已达成 |
-| 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.56s；核心签核 194 到 245ms | 已达成 |
+| 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.85s；核心签核约 100 到 160ms（随机器负载浮动） | 已达成 |
 | 全新克隆可复现 | 新克隆 + 新 venv + `pip install -r requirements.txt` 后，测试/自检/基准/签核/批量/证据包全部跑通 | 独立临时目录实测通过（89 文件、1.61 MB），记录见 `docs/evidence/fresh-clone-check.md` | 已达成 |
 | 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 149 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |

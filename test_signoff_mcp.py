@@ -270,27 +270,33 @@ class SignoffMcpTests(unittest.TestCase):
             out_root=self.out_root,
             check_func=stub_check,
         )
+        import shutil
+
         root = self.package.parent / "batch-root"
-        for index in (1, 2):
-            package = root / f"pkg{index}" / "package"
-            package.mkdir(parents=True, exist_ok=True)
-            for name in ("gerber.zip", "ipc356a.txt"):
-                (package / name).write_bytes(b"")
-
-        result = _call(server, "signoff_batch", {"root_path": str(root), "out_dir": "batch-out"})
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(result["packages"], 2)
-        self.assertEqual(result["verdicts"], {"PASS": 1, "PASS_WITH_WARNINGS": 1})
-        self.assertEqual(len(calls), 2)
-        self.assertIn("json", result["summary_paths"])
-        self.assertTrue(Path(result["summary_paths"]["json"]).exists())
-        self.assertTrue(Path(result["summary_paths"]["markdown"]).exists())
-
         empty = self.package.parent / "empty-root"
-        empty.mkdir(parents=True, exist_ok=True)
-        failed = _call(server, "signoff_batch", {"root_path": str(empty)})
-        self.assertFalse(failed["ok"])
-        self.assertIn("没有发现制造包", failed["error"])
+        try:
+            for index in (1, 2):
+                package = root / f"pkg{index}" / "package"
+                package.mkdir(parents=True, exist_ok=True)
+                for name in ("gerber.zip", "ipc356a.txt"):
+                    (package / name).write_bytes(b"")
+
+            result = _call(server, "signoff_batch", {"root_path": str(root), "out_dir": "batch-out"})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["packages"], 2)
+            self.assertEqual(result["verdicts"], {"PASS": 1, "PASS_WITH_WARNINGS": 1})
+            self.assertEqual(len(calls), 2)
+            self.assertIn("json", result["summary_paths"])
+            self.assertTrue(Path(result["summary_paths"]["json"]).exists())
+            self.assertTrue(Path(result["summary_paths"]["markdown"]).exists())
+
+            empty.mkdir(parents=True, exist_ok=True)
+            failed = _call(server, "signoff_batch", {"root_path": str(empty)})
+            self.assertFalse(failed["ok"])
+            self.assertIn("没有发现制造包", failed["error"])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+            shutil.rmtree(empty, ignore_errors=True)
 
     def test_tool_surface_and_annotations(self) -> None:
         server = self.server()

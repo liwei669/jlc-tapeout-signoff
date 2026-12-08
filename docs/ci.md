@@ -1,7 +1,7 @@
 # CI 说明：触发条件、失败邮件与开发期降噪
 
 本仓库的 CI 在 `.github/workflows/tests.yml`，push 到 `main`、提交 PR、手动触发都会跑。
-矩阵是 `Windows/Ubuntu × Python 3.10/3.13` 共 4 个任务，跑单元测试、仓库自检、离线自检与缺陷基准。
+矩阵是 Windows/Ubuntu × Python 3.10/3.13 共 4 个任务，跑单元测试、仓库自检、MCP 协议级冒烟、批量签核冒烟、离线自检与缺陷基准。
 
 ## 为什么会一直收到失败邮件
 

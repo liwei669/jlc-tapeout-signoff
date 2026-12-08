@@ -42,6 +42,12 @@ jobs:
       - name: 仓库一致性自检（链接/数字/版本/脱敏）
         run: python tools/repo_audit.py
 
+      - name: MCP 协议级冒烟
+        run: python demo/mcp_client_demo.py
+
+      - name: 批量签核冒烟
+        run: python -m signoff batch signoff/fixtures/ch224k --out out/batch-ci
+
       - name: 离线自检（内置真实制造包）
         run: python -m signoff selftest
 
