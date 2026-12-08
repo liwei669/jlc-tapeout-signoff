@@ -176,11 +176,12 @@ def render_finding_crops(
         img = Image.fromarray(array).resize((w_sub * zoom, h_sub * zoom), Image.NEAREST)
         draw = ImageDraw.Draw(img)
 
-        # 焊盘点位标记：同网络=绿、异网络=橙、网络未知=灰；近距离的再标位号.引脚。
+        # 焊盘点位标记：同网络=绿、异网络=橙、网络未知=灰；近距离的再标位号.引脚 + 网络名。
         # 注意这里只画中心标记，不画 IPC 焊盘尺寸——IPC-356 的测试点焊盘常被放大，
         # 按它画框会把 0.3mm 的 QFN 脚画成 1.5mm 宽，反而误导。
         near_font, _ = _font(12)
-        pad_labels: list[tuple[float, float, str]] = []
+        net_font, _ = _font(11)
+        pad_labels: list[tuple[float, float, str, str]] = []
         ref_tokens = {
             token.strip()
             for token in (finding.net or "").replace("+", ",").replace("/", ",").split(",")
@@ -198,8 +199,9 @@ def render_finding_crops(
             draw.rectangle((zpx - mark, zpy - mark, zpx + mark, zpy + mark), outline=color, width=2)
             distance = ((pad.x - finding.x) ** 2 + (pad.y - finding.y) ** 2) ** 0.5
             if distance <= 1.5:
-                pad_labels.append((zpx + mark + 2, zpy - 12, f"{pad.refdes}.{pad.pin}"))
-        for left, top_px, text in pad_labels[:16]:
+                net_text = (pad.net or "").strip()
+                pad_labels.append((zpx + mark + 2, zpy - 12, f"{pad.refdes}.{pad.pin}", net_text))
+        for left, top_px, text, net_text in pad_labels[:16]:
             box_pad = draw.textbbox((left, top_px), text, font=near_font)
             draw.rectangle(
                 (box_pad[0] - 2, box_pad[1] - 1, box_pad[2] + 2, box_pad[3] + 1),
@@ -207,6 +209,18 @@ def render_finding_crops(
                 outline=(200, 200, 200),
             )
             draw.text((left, top_px), text, fill=(40, 40, 40), font=near_font)
+            if net_text:
+                # 网络名单独画在引脚名下方，字号更小、颜色跟随网络关系色，避免和位号混淆
+                net_box = draw.textbbox((left, top_px + 16), net_text, font=net_font)
+                draw.rectangle(
+                    (net_box[0] - 2, net_box[1] - 1, net_box[2] + 2, net_box[3] + 1),
+                    fill=(255, 255, 255),
+                    outline=(200, 200, 200),
+                )
+                net_color = (0, 120, 50) if net_text in ref_tokens else (185, 95, 0)
+                if not ref_tokens:
+                    net_color = (80, 80, 80)
+                draw.text((left, top_px + 16), net_text, fill=net_color, font=net_font)
 
         zx, zy = (cx - x0) * zoom, (cy - y0) * zoom
         radius = 18
@@ -214,6 +228,9 @@ def render_finding_crops(
         draw.line((zx - radius - 10, zy, zx + radius + 10, zy), fill=(200, 0, 0), width=1)
         draw.line((zx, zy - radius - 10, zx, zy + radius + 10), fill=(200, 0, 0), width=1)
         label = f"{finding.code} {finding.refdes}.{finding.pin}".strip().rstrip(".")
+        net_name = (finding.net or "").strip()
+        if net_name:
+            label = f"{label}  {net_name}"
         coord = f"({finding.x:.2f}, {finding.y:.2f})mm"
         box = draw.textbbox((8, 8), label, font=font)
         draw.rectangle((4, 4, box[2] + 8, box[3] + 6), fill=(255, 255, 255), outline=(180, 180, 180))

@@ -101,7 +101,7 @@ python -m signoff batch "out\signoff" --out out\batch
 
 ![HTML 报告顶部](assets/report-html.png)
 
-往下拉是「判定明细」和「问题定位图」，每条 blocker/error 一张放大图，图上带焊盘网络着色与位号：
+往下拉是「判定明细」和「问题定位图」，每条 blocker/error 一张放大图，图上带焊盘网络着色、位号与网络名：
 
 ![问题定位图](assets/report-crops.png)
 

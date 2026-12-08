@@ -26,7 +26,7 @@
 ### 证据与基准
 
 - 报告：`report.json` / `report.md` / `index.html` / `board.png`（顶层红、底层蓝、双层紫；有铜绿圈、缺铜灰叉、问题红环）。
-- 问题定位图：每条 blocker/error 生成 3mm 窗口、4 倍放大的裁图（`crops/`），标十字与红圈，焊盘中心按同网络/异网络着色并标位号引脚，`index.html` 内嵌、`report.json` 记 `finding_crops`。
+- 问题定位图：每条 blocker/error 生成 3mm 窗口、4 倍放大的裁图（`crops/`），标十字与红圈，焊盘中心按同网络/异网络着色并标位号引脚与网络名，`index.html` 内嵌、`report.json` 记 `finding_crops`。
 - 一页式签核单：`signoff.pdf`（A4）汇总结论、规模、板面图、问题清单、定位图与输入文件 SHA256，可直接打印归档；生成失败只记 warning，不影响 verdict。
 - 离线证据包：`check --bundle` 生成 `signoff-bundle-*.zip`，含报告产物、定位图、签核单、制造包原件与带 SHA256 的 manifest，供离线评审与归档。
 - 缺陷注入基准：36 个单点变异体、11 种类型，召回 36/36，干净板误报 0；快照见 `docs/benchmark.md`。
