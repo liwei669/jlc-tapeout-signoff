@@ -107,6 +107,8 @@ def check_files(problems: list[str]) -> None:
         "docs/evidence/README.md",
         "integrations/README.md",
         "demo/prepare_recording.ps1",
+        "tools/repo_audit.py",
+        "tools/build_pages.py",
         "signoff/batch.py",
         "signoff/bundle.py",
         "signoff/pdf.py",
