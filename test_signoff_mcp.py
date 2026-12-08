@@ -254,6 +254,44 @@ class SignoffMcpTests(unittest.TestCase):
             self.assertIn(meta["category"], {"网表一致性", "焊盘与坐标", "artwork 物理连通", "叠层与工艺", "贴片（CPL）", "BOM", "服务"})
 
     # 8. MCP 工具面与 annotations 契约
+    def test_batch_tool_judges_each_package(self) -> None:
+        """signoff_batch：递归发现、逐块判定、写汇总，单块失败不影响其它块。"""
+        calls: list[Path] = []
+
+        def stub_check(package, *, out_dir=None, with_artwork=True, resolution_mm=None):
+            calls.append(Path(package))
+            verdict = "PASS" if len(calls) == 1 else "PASS_WITH_WARNINGS"
+            report = _FakeReport(verdict=verdict)
+            report.counts = lambda: {"warn": 0 if verdict == "PASS" else 2}
+            return SimpleNamespace(report=report, artifacts={}, inputs={})
+
+        server = create_signoff_server(
+            [self.package.parent],
+            out_root=self.out_root,
+            check_func=stub_check,
+        )
+        root = self.package.parent / "batch-root"
+        for index in (1, 2):
+            package = root / f"pkg{index}" / "package"
+            package.mkdir(parents=True, exist_ok=True)
+            for name in ("gerber.zip", "ipc356a.txt"):
+                (package / name).write_bytes(b"")
+
+        result = _call(server, "signoff_batch", {"root_path": str(root), "out_dir": "batch-out"})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["packages"], 2)
+        self.assertEqual(result["verdicts"], {"PASS": 1, "PASS_WITH_WARNINGS": 1})
+        self.assertEqual(len(calls), 2)
+        self.assertIn("json", result["summary_paths"])
+        self.assertTrue(Path(result["summary_paths"]["json"]).exists())
+        self.assertTrue(Path(result["summary_paths"]["markdown"]).exists())
+
+        empty = self.package.parent / "empty-root"
+        empty.mkdir(parents=True, exist_ok=True)
+        failed = _call(server, "signoff_batch", {"root_path": str(empty)})
+        self.assertFalse(failed["ok"])
+        self.assertIn("没有发现制造包", failed["error"])
+
     def test_tool_surface_and_annotations(self) -> None:
         server = self.server()
         tools = asyncio.run(server.list_tools())
@@ -262,6 +300,7 @@ class SignoffMcpTests(unittest.TestCase):
             names,
             {
                 "signoff_check_package",
+                "signoff_batch",
                 "signoff_collect",
                 "signoff_benchmark",
                 "signoff_explain_codes",

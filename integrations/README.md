@@ -13,7 +13,7 @@
 | 写入边界 | 只允许 `--out-root` 内；唯一会写盘的工具是 `signoff_collect` |
 | 环境变量替代 | `EDA_MCP_ALLOWED_ROOTS`（JSON 字符串数组）、`LCEDA_CLI`（EDA CLI 路径） |
 
-四个工具：`signoff_check_package`（离线签核制造包）、`signoff_collect`（调用嘉立创EDA 导出）、`signoff_benchmark`（跑 36 个变异体基准）、`signoff_explain_codes`（查问题代码含义）。
+五个工具：`signoff_check_package`（离线签核制造包）、`signoff_collect`（调用嘉立创EDA 导出）、`signoff_benchmark`（跑 36 个变异体基准）、`signoff_explain_codes`（查问题代码含义）。
 
 ## 三份现成配置
 

@@ -302,11 +302,11 @@ artwork 连通性重建依赖“铜的多边形语义”。铺铜隔离带、热
 | `signoff/report.py` | `report.json` / `report.md` / `index.html` |
 | `signoff/visual.py` | `board.png` 证据图（顶层红、底层蓝、双层紫，焊盘有铜绿圈、缺铜灰叉、问题红环）；`crops/` 每条 blocker/error 的 3mm 窗口、4 倍放大定位图（铜按网络重着色：绿=同网络、品红=短路铜；焊盘点按同网络/异网络着色并标位号与网络名） |
 | `signoff/fixtures.py` | 内置样本定位（仓库样本、`SIGNOFF_PACKAGE`、最近一次导出） |
-| `signoff_mcp.py` | stdio MCP 服务（服务名 `tapeout-signoff`）：签核、导出、基准、代码释义四个工具；读只允许授权根，写只允许输出根 |
+| `signoff_mcp.py` | stdio MCP 服务（服务名 `tapeout-signoff`）：签核、导出、基准、代码释义五个工具；读只允许授权根，写只允许输出根 |
 
 ### 8.1 MCP 服务的安全边界
 
-`signoff_mcp.py` 是对外暴露同一套能力的 stdio MCP 服务，服务名 `tapeout-signoff`，四个工具：`signoff_check_package`、`signoff_collect`、`signoff_benchmark`、`signoff_explain_codes`。设计上只加边界，不改判定：
+`signoff_mcp.py` 是对外暴露同一套能力的 stdio MCP 服务，服务名 `tapeout-signoff`，五个工具：`signoff_check_package`、`signoff_collect`、`signoff_benchmark`、`signoff_explain_codes`。设计上只加边界，不改判定：
 
 - 判定逻辑全部复用：默认实现分别调用 `signoff.collect.collect`、`signoff.check.run_check`、`signoff.benchmark.run_benchmark`，不在 MCP 层复制一份规则，因此同一制造包经 CLI 或 MCP 得到的结论一致。
 - 读只允许 `--allowed-root`（可重复，或用 `EDA_MCP_ALLOWED_ROOTS`）内的真实路径；写只允许 `--out-root` 内。路径的任一段是符号链接或 Windows 目录联接时直接拒绝，避免根目录逃逸。

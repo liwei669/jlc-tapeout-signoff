@@ -274,6 +274,103 @@ def _explain_payload() -> dict[str, Any]:
     return explain_payload()
 
 
+async def _run_batch(
+    access: SignoffAccess,
+    check_func: Callable[..., Any],
+    root_path: str,
+    *,
+    with_artwork: bool = True,
+    out_dir: str = "",
+    resolution_mm: float | None = None,
+) -> dict[str, Any]:
+    """批量签核：递归发现制造包，逐块判定并写汇总。"""
+    try:
+        from signoff.batch import discover_packages
+
+        root = access.resolve_read(root_path)
+        packages = discover_packages(root)
+        if not packages:
+            return {"ok": False, "error": f"目录下没有发现制造包：{root}"}
+        out_base = access.resolve_write(out_dir or "batch")
+    except (ValueError, OSError) as exc:
+        return {"ok": False, "error": _read_error(exc)}
+
+    items: list[dict[str, Any]] = []
+    verdicts: dict[str, int] = {}
+    for package in packages:
+        name = package.parent.name if package.name == "package" else package.name
+        started = time.perf_counter()
+        try:
+            result = await asyncio.to_thread(
+                check_func,
+                package,
+                out_dir=out_base / name,
+                with_artwork=bool(with_artwork),
+                resolution_mm=resolution_mm,
+            )
+            report = getattr(result, "report", None)
+            if report is None:
+                raise RuntimeError("签核实现没有返回报告对象")
+            counts = report.counts() if callable(getattr(report, "counts", None)) else {}
+            top = [
+                f"{finding.severity}:{finding.code} {(finding.message or '')[:60]}"
+                for finding in list(getattr(report, "findings", []) or [])[:3]
+            ]
+            verdict = report.verdict
+            items.append(
+                {
+                    "name": name,
+                    "verdict": verdict,
+                    "counts": {key: int(counts.get(key, 0)) for key in ("blocker", "error", "warn", "info")},
+                    "top_findings": top,
+                    "elapsed_ms": int((time.perf_counter() - started) * 1000),
+                    "report_dir": str(out_base / name),
+                }
+            )
+        except Exception as exc:  # noqa: BLE001 - 单块失败不影响其余板
+            verdict = "UNKNOWN"
+            items.append(
+                {
+                    "name": name,
+                    "verdict": verdict,
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "elapsed_ms": int((time.perf_counter() - started) * 1000),
+                }
+            )
+        verdicts[verdict] = verdicts.get(verdict, 0) + 1
+
+    summary = {
+        "ok": True,
+        "root": str(root),
+        "packages": len(items),
+        "verdicts": verdicts,
+        "items": items,
+        "summary_paths": {},
+    }
+    out_base.mkdir(parents=True, exist_ok=True)
+    json_path = out_base / "batch-summary.json"
+    json_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    lines = ["# 批量签核汇总", "", f"- 根目录：`{root}`", f"- 制造包：{len(items)}", ""]
+    lines += ["| 制造包 | 结论 | blocker | error | warn | info | 耗时 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+    for item in items:
+        counts = item.get("counts") or {}
+        lines.append(
+            "| {name} | {verdict} | {b} | {e} | {w} | {i} | {ms} ms |".format(
+                name=item["name"],
+                verdict=item["verdict"],
+                b=counts.get("blocker", "-"),
+                e=counts.get("error", "-"),
+                w=counts.get("warn", "-"),
+                i=counts.get("info", "-"),
+                ms=item.get("elapsed_ms", "-"),
+            )
+        )
+    md_path = out_base / "batch-summary.md"
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    summary["summary_paths"] = {"json": str(json_path), "markdown": str(md_path)}
+    return summary
+
+
 def _read_error(exc: Exception) -> str:
     if isinstance(exc, OSError):
         return f"读取制造包失败：{exc}"
@@ -515,6 +612,27 @@ def create_signoff_server(
             access,
             checker,
             package_path,
+            with_artwork=with_artwork,
+            out_dir=out_dir,
+            resolution_mm=resolution_mm,
+        )
+
+    @server.tool(annotations=readonly)
+    async def signoff_batch(
+        root_path: str,
+        with_artwork: bool = True,
+        out_dir: str = "",
+        resolution_mm: float | None = None,
+    ) -> dict[str, Any]:
+        """批量签核：递归发现目录下所有制造包，逐块判定并写 batch-summary.json/markdown。
+
+        root_path 是允许根内的目录（也接受单个制造包）。返回每块的结论、问题计数与前几条问题。
+        out_dir 省略时写到 --out-root 下的 batch/。
+        """
+        return await _run_batch(
+            access,
+            checker,
+            root_path,
             with_artwork=with_artwork,
             out_dir=out_dir,
             resolution_mm=resolution_mm,

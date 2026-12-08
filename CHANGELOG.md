@@ -46,7 +46,7 @@
 - CLI 新增 `explain` 子命令：离线查问题代码含义（单查 / 列全部 / `--json`）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据。
 - 评审期复跑记录 `docs/results.md`；在线示例报告（GitHub Pages，生成脚本 `tools/build_pages.py`）；提交前自检 `tools/pre_submit_check.py` 与清单 `docs/pre-submit-checklist.md`。
 - CI 增加 concurrency（同分支新提交取消旧任务）与 `docs/ci.md`（开发期降噪、分支模型）。
-- 用例 144 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
+- 用例 145 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
 
 ## v0.2.0（2026-12-08）
 
@@ -109,7 +109,7 @@
 ### 接口
 
 - CLI：`collect` / `check` / `selftest` / `benchmark`；退出码 0 / 2 / 3 / 1 分别对应通过、板子不合格、结论未知、工具自身出错。
-- MCP：stdio 服务 `tapeout-signoff`，四个工具（`signoff_check_package`、`signoff_collect`、`signoff_benchmark`、`signoff_explain_codes`），读写边界限制在 `--allowed-root` 与 `--out-root` 内。
+- MCP：stdio 服务 `tapeout-signoff`，五个工具（`signoff_check_package`、`signoff_collect`、`signoff_benchmark`、`signoff_explain_codes`），读写边界限制在 `--allowed-root` 与 `--out-root` 内。
 - 文档：中文 README、英文 README、设计实现、目标验收表。
 
 ## 已知限制（截至 v0.3.0）
