@@ -61,6 +61,6 @@ python tools\pre_submit_check.py --online
 
 ## 四、提交后建议
 
-- 在 `docs/results.md` 记录评审期复跑结果（时间、命令、结论、耗时），保持提交记录连续且可复核。
+- 在 `docs/results.md` 记录评审期复跑结果（模板与回归判定口径已就绪），保持提交记录连续且可复核。
 - 若拿到 4 层板工程，按 README 第 7 节把「内层未校验」升级成实际建模后再录一版补充视频。
 - 每轮改动后跑 `python tools\repo_audit.py`，避免文档数字漂移把可信度打掉。
