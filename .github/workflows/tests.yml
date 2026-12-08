@@ -34,6 +34,9 @@ jobs:
       - name: 单元测试
         run: python -m unittest discover -p "test_signoff*.py" -v
 
+      - name: 仓库一致性自检（链接/数字/版本/脱敏）
+        run: python tools/repo_audit.py
+
       - name: 离线自检（内置真实制造包）
         run: python -m signoff selftest
 
