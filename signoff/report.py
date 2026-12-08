@@ -155,6 +155,31 @@ def render_html(report: Report, *, crops: list[dict] | None = None) -> str:
             "<h2>问题定位图（放大 {zoom} 倍；铜：绿=同网络 品红=短路铜 红/蓝=其它网络；焊盘点：绿=同网络 橙=异网络）</h2>"
             "<div class='crops'>{cards}</div>".format(zoom="4", cards="".join(cards))
         )
+    # 模型与置信度：把"这一轮判定的前提"摊开给读者看，而不是只给一个结论
+    stats = report.stats or {}
+    art = stats.get("artwork") or {}
+    model_bits: list[str] = []
+    if art:
+        model_bits.append(f"栅格分辨率 {art.get('resolution_mm')} mm（网格 {art.get('grid')}）")
+        layers = art.get("layers") or {}
+        if layers:
+            model_bits.append("各层铜连通块：" + "、".join(f"{k}={v}" for k, v in layers.items()))
+        if art.get("coarsened"):
+            model_bits.append("板面积过大，栅格分辨率已自动放粗，细颈判定能力下降")
+    gate = stats.get("artwork_gate_reason")
+    if gate:
+        model_bits.append(f"本轮 artwork 结论已被降级（原因：{gate}），需人工复核铺铜")
+    multi = stats.get("multi_board")
+    if multi:
+        model_bits.append(
+            f"多 Board 工程：{multi.get('boards')} 个 Board / {multi.get('pcbs')} 个 PCB，"
+            f"本包只覆盖 {multi.get('chosen') or '其中一个 PCB'}"
+        )
+    model_section = ""
+    if model_bits:
+        model_items = "".join(f"<li>{html.escape(str(bit))}</li>" for bit in model_bits)
+        model_section = f"<h2>模型与置信度</h2><ul>{model_items}</ul>"
+
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>投板签核报告</title>
 <style>
@@ -179,6 +204,7 @@ code{{font-size:12px}} .meta{{color:#57606a;font-size:13px}}
 {''.join(rows) if rows else '<tr><td colspan="10">没有发现问题。</td></tr>'}
 </table>
 {crop_cards}
+{model_section}
 <h2>输入文件（SHA256）</h2><table><tr><th>文件</th><th>大小</th><th>SHA256</th></tr>{input_rows}</table>
 <h2>边界说明</h2>
 <ul><li>本报告校验制造文件与设计源的一致性，不替代嘉立创官方 DRC/ERC。</li>

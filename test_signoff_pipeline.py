@@ -32,6 +32,23 @@ class PipelineTest(unittest.TestCase):
         # 连通域数量应远小于引脚数：说明大面积铺铜被正确合并
         self.assertLess(stats["artwork"]["nodes"], 40)
 
+    def test_html_report_shows_model_confidence(self):
+        """HTML 报告要有"模型与置信度"面板：分辨率、各层连通块、门控原因都要能看到。"""
+        from signoff.check import run_check_data
+        from signoff.package import load_package
+
+        data = load_package(self.package)
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run_check_data(data, project="html", out_dir=tmp)
+            html_text = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+        self.assertIn("模型与置信度", html_text)
+        self.assertIn("栅格分辨率", html_text)
+        self.assertIn("各层铜连通块", html_text)
+        self.assertIn("0.05", html_text)
+        self.assertEqual(result.report.verdict, "PASS")
+
     def test_reports_written(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = run_check(self.package, out_dir=tmp, with_artwork=True)
