@@ -2,20 +2,38 @@
 
 本项目按里程碑提交。每条都对应可复现命令，不写“优化了体验”这类无法验证的描述。
 
-## 未发布（下一版）
+## v0.3.0（2026-12-08）
 
-### 多层板实测与性能
-- 6 层 / 8 层实测：07_FPGA_6L 8.7s（FAIL error=2）、10_ZU15EG_8L 49.8s（PASS_WITH_WARNINGS，巨型短路降级），记录在 `docs/evidence/multilayer-boards.md`。
-- 铺铜归属从逐点几何射线法改成按铺铜包围盒批量栅格判定；8 层板 291s → 50s，并保留重叠铺铜的语义。
-- 导出回退：大工程等待 60s、必要时先打开 Board 再枚举 PCB；多 Board 工程写清单警告，不再直接 `NO_PCB_FOUND`。
-- 新增 `RASTER_RES_COARSENED`：板面积超过像素上限时自动放粗栅格并在报告里声明。
-- 修复同一引脚号多焊盘（拨码开关公共脚）按字典覆盖导致的坐标误报，改为按坐标就近配对。
+在 v0.2.0 之上，把「能不能上多层板」和「大工程跑得快不快」补实。
 
-- 4 层板实测：三块用户提供的样例工程完成导出与判定，结果与假设见 `docs/evidence/multilayer-boards.md`。
-- 内层铜已参与连通性建模（`inner1..inner6`）；多层板显式报 `STACKUP_MULTILAYER_ASSUMPTION`（通孔假设，盲埋孔未建模）。
-- 性能：焊盘闪光查询改为网格索引、铺铜点判定加包围盒缓存；215mm 级 4 层板 45s → 10s，CH224K 核心签核 194–245ms → 124–140ms，基准平均 124ms。
-- 通孔焊盘覆盖率取外层最大值，修复内层无闪光导致的误报漏画。
-- 门控新增「巨型短路」规则：单条短路牵连 ≥8 个网络时判为平面层建模失效，整体降级并说明原因。
+### 多层板（4 / 6 / 8 层）
+
+- 内层铜参与连通性建模（`inner1..inner6`）：四层/六层/八层各自做连通块标记，金属化孔负责跨层合并。
+- 多层声明改成 `STACKUP_MULTILAYER_ASSUMPTION`：写清“通孔连通所有铜层”的假设与盲埋孔边界，不再声称只建模顶层与底层。
+- 实测（用户提供的样例工程，工程与制造包不入库，明细见 `docs/evidence/multilayer-boards.md`）：
+  - 4 层：H616 开发板 PASS_WITH_WARNINGS（warn 6）；超级电容点焊机 FAIL（error 1）；线圈板导出物为空时如实报规模 0 并告警。
+  - 6 层：FPGA 核心板 FAIL（error 2，源侧拓扑差异需人工确认），8.7s。
+  - 8 层：ZU15EG 核心板 PASS_WITH_WARNINGS（巨型短路按建模失效降级），49.8s。
+- 多 Board 工程导出回退：大工程最多等 60s 枚举 PCB；仍为空则先打开 Board 再枚举；多 Board/多 PCB 写清单警告，不再 `NO_PCB_FOUND`。
+
+### 性能
+
+- 焊盘闪光查询改 1mm 网格索引；铺铜归属改按包围盒批量栅格判定，并保留“同一位置可属多块铺铜”的语义。
+- 215mm 级 4 层板 45s → 8.8s；8 层板 291s → 49.8s；CH224K 核心签核 194–245ms → 120–140ms；基准平均 88ms。
+- 新增 `RASTER_RES_COARSENED`：板面积超过像素上限时自动放粗栅格，并在报告里显式声明。
+
+### 判定安全
+
+- 通孔焊盘覆盖率取外层最大值，修复“内层无独立闪光被误判漏画焊盘”。
+- 门控新增「巨型短路」规则：单条短路牵连 ≥8 个网络时判为平面层/铺铜隔离带建模失效，整体降级并说明原因。
+- 同一引脚号多焊盘（拨码开关公共脚）按坐标就近配对，修复坐标误报。
+
+### 接口与工程
+
+- CLI 新增 `explain` 子命令：离线查问题代码含义（单查 / 列全部 / `--json`）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据。
+- 评审期复跑记录 `docs/results.md`；在线示例报告（GitHub Pages，生成脚本 `tools/build_pages.py`）；提交前自检 `tools/pre_submit_check.py` 与清单 `docs/pre-submit-checklist.md`。
+- CI 增加 concurrency（同分支新提交取消旧任务）与 `docs/ci.md`（开发期降噪、分支模型）。
+- 用例 141 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
 
 ## v0.2.0（2026-12-08）
 
@@ -34,7 +52,7 @@
 
 ### 判定安全性
 
-- 多层板显式声明：铜层数超过 2 层时额外报 `STACKUP_MULTILAYER_ASSUMPTION`（warn），结论只覆盖外层，不再给出“看起来完整”的 PASS。
+- 多层板显式声明：铜层数超过 2 层时额外报 `STACKUP_MULTILAYER_ASSUMPTION`（warn），不再给出“看起来完整”的 PASS。
 - 导出可重复性：收尾按 PID 差集结束本次拉起的无窗口 `lceda-pro` 进程，避免残留进程占住单实例锁导致下一次导出超时；超时错误直接给残留进程数与关闭命令。
 
 ### 集成与演示
@@ -46,10 +64,7 @@
 
 ### 工程
 
-- 评审期记录：`docs/results.md` 给复跑记录模板与回归判定口径。
-- 在线示例报告：GitHub Pages 发布注入桥连后的真实 FAIL 报告（生成脚本 `tools/build_pages.py`）（<https://liwei669.github.io/jlc-tapeout-signoff/>），评委无需安装即可查看结论、定位图与输入哈希。
-
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 141 个用例、`selftest` 与 `benchmark`；同一分支的新提交会取消旧任务（concurrency），开发期降噪与分支模型见 `docs/ci.md`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑单元测试、`selftest` 与 `benchmark`。
 - 公开仓库历史已脱敏重建：不含本机路径、密钥与真实工程名。
 
 ## v0.1.0（2026-12-07）
@@ -81,16 +96,16 @@
 ### 接口
 
 - CLI：`collect` / `check` / `selftest` / `benchmark`；退出码 0 / 2 / 3 / 1 分别对应通过、板子不合格、结论未知、工具自身出错。
-- CLI 新增 `explain` 子命令：离线查问题代码的中文含义（单查或列全部，支持 JSON）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据，避免两处文案漂移。
 - MCP：stdio 服务 `tapeout-signoff`，四个工具（`signoff_check_package`、`signoff_collect`、`signoff_benchmark`、`signoff_explain_codes`），读写边界限制在 `--allowed-root` 与 `--out-root` 内。
 - 文档：中文 README、英文 README、设计实现、目标验收表。
 
-### 已知限制（截至 v0.2.0）
+## 已知限制（截至 v0.3.0）
 
 - 只判铜层连通性，不做阻抗、线宽、间距等规则检查。
-- 只建模顶层与底层铜；多层板会显式报 `STACKUP_MULTILAYER_ASSUMPTION`，内层未校验；盲埋孔未建模。
+- 多层板按“通孔连通所有铜层”建模：内层参与连通性计算，但盲孔、埋孔、背钻未建模。
+- 8 层大面积板耗时约 50s，主要花在逐层栅格化上，尚未按层并行。
 - 旋转校验依赖 `components.json`，缺失时该组检查降级。
-- 0.05mm 栅格可能漏掉比栅格更细的颈缩。
+- 0.05mm 栅格（大板超过像素上限时会自动放粗）可能漏掉更细的颈缩。
 - 铺铜建模对异形铜不总是适用，命中门控时只给提示、不下结论。
 - IPC-356 覆盖率不足时只对交集对账，未覆盖部分的开路只能由 artwork 侧证明。
-- 真实工程只验证过三块；异常与回归测试依赖单块冻结样本。
+- 真实工程验证：3 块 2 层 + 3 块 4 层 + 1 块 6 层 + 1 块 8 层；异常与回归测试依赖单块冻结样本。
