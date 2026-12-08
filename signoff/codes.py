@@ -200,6 +200,12 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "severity": "warn",
         "meaning": "该板铜层数超过 2 层，已按“通孔连通所有铜层”的假设建模；盲孔/埋孔未建模。",
         "hint": "若板上有盲孔/埋孔，跨层连通结论需人工复核；普通通孔板可把这条当作口径提示。"
+    },
+    "RASTER_RES_COARSENED": {
+        "category": "叠层与工艺",
+        "severity": "info",
+        "meaning": "板面积超过像素上限，为避免内存与耗时爆炸，按面积等比放粗栅格分辨率。",
+        "hint": "细于该分辨率的细颈/间隙可能漏检；需要高精度时对大板单独切区域签核。"
     }
 }
 

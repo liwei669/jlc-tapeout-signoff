@@ -424,5 +424,71 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(kept[0].severity, "blocker")
 
 
+
+    def test_duplicate_pin_pads_are_paired_by_position(self):
+        """同一引脚号对应多个物理焊盘时，按坐标就近配对，不能按字典覆盖瞎配。
+
+        真实案例：6 层 FPGA 板上拨码开关 SW4 有 4 个公共脚都叫 pin 4，
+        旧实现按 (位号, 引脚) 取唯一值，误报 7.199mm 的 PAD_COORD_MISMATCH。
+        """
+        from signoff.check import _check_pad_coordinates
+        from signoff.models import Pad, PadTable
+
+        def pad(source, x, y, pin="4", refdes="SW4"):
+            return Pad(net="N/C", refdes=refdes, pin=pin, x=x, y=y, w=1.2, h=0.7, side="top", plated=True, source=source)
+
+        ipc = PadTable(pads=[pad("ipc", 52.224, 19.357), pad("ipc", 54.524, 19.357), pad("ipc", 52.224, 26.557), pad("ipc", 54.524, 26.557)])
+        pcb = PadTable(pads=[pad("pcb", 54.524, 26.556), pad("pcb", 52.225, 26.556), pad("pcb", 54.524, 19.357), pad("pcb", 52.225, 19.357)])
+        findings = _check_pad_coordinates(ipc, pcb)
+        self.assertEqual(findings, [], "同一引脚号的多个焊盘应按坐标就近配对，不应报坐标不一致")
+
+        shifted = PadTable(pads=[pad("pcb", 54.524, 30.0), pad("pcb", 52.225, 26.556), pad("pcb", 54.524, 19.357), pad("pcb", 52.225, 19.357)])
+        flagged = _check_pad_coordinates(ipc, shifted)
+        self.assertEqual(len(flagged), 1, "真正偏了位置的那个焊盘仍要报出来")
+        self.assertEqual(flagged[0].code, "PAD_COORD_MISMATCH")
+
+
+
+    def test_overlapping_pours_are_both_matched(self):
+        """同一位置属于多块铺铜时都要命中；只存单一像素值会让 CH224K 的 VBUS 误判开路。"""
+        from signoff.models import Region
+        from signoff.raster import Transform, _pour_membership
+
+        def square(x0, y0, x1, y1):
+            return Region(points=((x0, y0), (x1, y0), (x1, y1), (x0, y1)), layer="top")
+
+        regions = [(11, square(0, 0, 10, 10)), (22, square(5, 5, 20, 20))]
+        tr = Transform(min_x=-1, min_y=-1, res=0.05, width=460, height=460)
+        hits = _pour_membership(regions, [(7.0, 7.0), (1.0, 1.0), (18.0, 18.0)], tr)
+        self.assertEqual(hits[0], [11, 22], "重叠区域应同时命中两块铺铜")
+        self.assertEqual(hits[1], [11])
+        self.assertEqual(hits[2], [22])
+
+    def test_huge_board_coarsens_raster_resolution(self):
+        """超大板自动放粗栅格并用 stats 声明，不静默改精度。"""
+        from signoff.models import Flash, GerberImage, PadTable
+        from signoff.raster import RasterConfig, build_connectivity
+
+        def pad_flash(x, y):
+            return Flash(x=x, y=y, shape="circle", w=0.5, h=0.5)
+
+        images = {
+            "top": GerberImage(layer="top", flashes=[pad_flash(0.0, 0.0), pad_flash(400.0, 400.0)]),
+            "bottom": GerberImage(layer="bottom", flashes=[pad_flash(0.0, 0.0), pad_flash(400.0, 400.0)]),
+        }
+        conn = build_connectivity(images, [], PadTable(pads=[]), RasterConfig(max_pixels=200_000))
+        self.assertTrue(conn.stats["coarsened"])
+        self.assertGreater(conn.stats["resolution_mm"], 0.05)
+        self.assertTrue(any("放粗" in w for w in conn.warnings))
+
+        small_images = {
+            "top": GerberImage(layer="top", flashes=[pad_flash(0.0, 0.0), pad_flash(40.0, 40.0)]),
+            "bottom": GerberImage(layer="bottom", flashes=[pad_flash(0.0, 0.0), pad_flash(40.0, 40.0)]),
+        }
+        small = build_connectivity(small_images, [], PadTable(pads=[]), RasterConfig())
+        self.assertFalse(small.stats["coarsened"])
+        self.assertEqual(small.stats["resolution_mm"], 0.05)
+
+
 if __name__ == "__main__":
     unittest.main()

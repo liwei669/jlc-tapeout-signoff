@@ -11,6 +11,26 @@
 | 03_H616_4L | 4 | 180 / 731 / 797 / 404 | `PASS_WITH_WARNINGS` info=1 warn=6 | 9.8 s | 一条 artwork 短路牵连 119 个网络，判为平面层/铺铜隔离带建模失效并整体降级（`ARTWORK_MODEL_LOW_CONFIDENCE`），不是真实缺陷 |
 | 04_Supercap_Welder_4L | 4 | 13 / 46 / 154 / — | `FAIL` error=1 warn=172 | 10.1 s | 源侧拓扑差异 `S1_S2_TOPOLOGY_MISMATCH`（网络 MOS-G）；artwork 冲突比 46% 触发门控降级，其余是焊盘对位口径提示 |
 
+## 1.1 6 层与 8 层工程
+
+| 工程 | 铜层 | 规模 | 结论 | 耗时 | 关键发现 |
+| --- | --- | --- | --- | --- | --- |
+| 07_FPGA_6L | 6 | 752 网络 / 3552 引脚 | `FAIL` error=2 info=2 warn=40 | 8.7 s | 两个源侧拓扑差异（GND / VCC3.3V，需人工确认）；巨型短路（187 网络）门控降级 |
+| 10_ZU15EG_8L | 8 | 752 网络 / 3813 焊盘 | `PASS_WITH_WARNINGS` info=1 warn=100 | 49.8 s | 一条短路牵连 652 个网络按建模失效降级；八层连通块 2249–3007 |
+
+8 层板耗时主要花在把 119 万个 Gerber 图元逐层画进栅格（8 层 × 3.9M 像素），
+而不是连通性本身；改成栅格化铺铜批量判定后已从 **291 秒降到 50 秒**。再往上
+（更多层/更大面积）会触发自适应栅格（`RASTER_RES_COARSENED`）保护内存。
+
+## 1.2 多 Board 工程的导出回退
+
+10_ZU15EG_8L 含 3 个 Board / 3 个 PCB（核心板 + 测试底板）。原先 `getAllPcbsInfo`
+在工程完全加载前返回空，导出直接报 `NO_PCB_FOUND`。现在：
+
+1. 枚举 Board 与 PCB 最多等 60 秒（大工程首次加载慢）；
+2. 仍为空则先打开第一个 Board 再枚举 PCB；
+3. 导出第一个 PCB，并在清单里写一条警告：`工程含 N 个 Board / M 个 PCB，本次只导出并签核第一个（PCB1）`。
+
 ## 2. 内层确实参与了连通性建模
 
 以 03_H616_4L 为例，`report.json` 的 `stats.artwork`：

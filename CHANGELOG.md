@@ -5,6 +5,11 @@
 ## 未发布（下一版）
 
 ### 多层板实测与性能
+- 6 层 / 8 层实测：07_FPGA_6L 8.7s（FAIL error=2）、10_ZU15EG_8L 49.8s（PASS_WITH_WARNINGS，巨型短路降级），记录在 `docs/evidence/multilayer-boards.md`。
+- 铺铜归属从逐点几何射线法改成按铺铜包围盒批量栅格判定；8 层板 291s → 50s，并保留重叠铺铜的语义。
+- 导出回退：大工程等待 60s、必要时先打开 Board 再枚举 PCB；多 Board 工程写清单警告，不再直接 `NO_PCB_FOUND`。
+- 新增 `RASTER_RES_COARSENED`：板面积超过像素上限时自动放粗栅格并在报告里声明。
+- 修复同一引脚号多焊盘（拨码开关公共脚）按字典覆盖导致的坐标误报，改为按坐标就近配对。
 
 - 4 层板实测：三块用户提供的样例工程完成导出与判定，结果与假设见 `docs/evidence/multilayer-boards.md`。
 - 内层铜已参与连通性建模（`inner1..inner6`）；多层板显式报 `STACKUP_MULTILAYER_ASSUMPTION`（通孔假设，盲埋孔未建模）。
@@ -44,7 +49,7 @@
 - 评审期记录：`docs/results.md` 给复跑记录模板与回归判定口径。
 - 在线示例报告：GitHub Pages 发布注入桥连后的真实 FAIL 报告（生成脚本 `tools/build_pages.py`）（<https://liwei669.github.io/jlc-tapeout-signoff/>），评委无需安装即可查看结论、定位图与输入哈希。
 
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 138 个用例、`selftest` 与 `benchmark`；同一分支的新提交会取消旧任务（concurrency），开发期降噪与分支模型见 `docs/ci.md`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 141 个用例、`selftest` 与 `benchmark`；同一分支的新提交会取消旧任务（concurrency），开发期降噪与分支模型见 `docs/ci.md`。
 - 公开仓库历史已脱敏重建：不含本机路径、密钥与真实工程名。
 
 ## v0.1.0（2026-12-07）

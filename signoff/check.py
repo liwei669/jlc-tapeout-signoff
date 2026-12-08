@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import math
 import time
 import traceback
 from dataclasses import dataclass, field, replace
@@ -235,17 +236,51 @@ def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> l
     return findings
 
 
+def _pair_by_position(
+    left: list, right: list
+) -> list[tuple[object, object]]:
+    """把同一 (位号, 引脚) 下的多个焊盘按坐标就近配对。
+
+    一个引脚号可能对应多个物理焊盘（拨码开关的 4 个公共脚、连接器屏蔽脚、多个 GND 脚）。
+    只按 (位号, 引脚) 取唯一值会把它们配错，实测 6 层 FPGA 板上 SW4.4 因此误报
+    7.199mm 的坐标不一致。这里对多焊盘情况做贪心最近配对，配对后再比坐标。
+    """
+    pairs: list[tuple[float, object, object]] = []
+    for a in left:
+        for b in right:
+            distance = math.hypot(a.x - b.x, a.y - b.y)
+            pairs.append((distance, a, b))
+    pairs.sort(key=lambda item: item[0])
+    used_left: set[int] = set()
+    used_right: set[int] = set()
+    matched: list[tuple[object, object]] = []
+    for _, a, b in pairs:
+        if id(a) in used_left or id(b) in used_right:
+            continue
+        used_left.add(id(a))
+        used_right.add(id(b))
+        matched.append((a, b))
+    return matched
+
+
 def _check_pad_coordinates(ipc: PadTable, pads: PadTable) -> list[Finding]:
     findings: list[Finding] = []
-    ipc_map = _pin_map(ipc)
-    pad_map = _pin_map(pads)
-    for pin, a in ipc_map.items():
-        b = pad_map.get(pin)
-        if not b:
+    ipc_groups: dict[tuple[str, str], list] = {}
+    for pad in ipc.pads:
+        ipc_groups.setdefault(pad.key, []).append(pad)
+    pcb_groups: dict[tuple[str, str], list] = {}
+    for pad in pads.pads:
+        pcb_groups.setdefault(pad.key, []).append(pad)
+
+    for pin, ipc_list in ipc_groups.items():
+        pcb_list = pcb_groups.get(pin)
+        if not pcb_list:
             continue
-        dx = abs(a.x - b.x)
-        dy = abs(a.y - b.y)
-        if max(dx, dy) > 0.05:
+        for a, b in _pair_by_position(ipc_list, pcb_list):
+            dx = abs(a.x - b.x)
+            dy = abs(a.y - b.y)
+            if max(dx, dy) <= 0.05:
+                continue
             findings.append(
                 Finding(
                     code="PAD_COORD_MISMATCH",
@@ -737,6 +772,20 @@ def run_check_data(
     if with_artwork and ipc:
         conn = _timed(stats, "artwork", lambda: raster.build_connectivity(images, data.drills, data.sampling_pads()))
         stats["artwork"] = conn.stats
+        if conn.stats.get("coarsened"):
+            report.findings.append(
+                Finding(
+                    code="RASTER_RES_COARSENED",
+                    severity="info",
+                    message=(
+                        f"板面积过大，栅格分辨率由 0.05mm 放粗到 {conn.stats.get('resolution_mm')}mm 以控制内存与耗时；"
+                        "细于该分辨率的细颈/间隙判定能力相应下降"
+                    ),
+                    expected="0.05 mm",
+                    actual=f"{conn.stats.get('resolution_mm')} mm",
+                    evidence={"grid": conn.stats.get("grid"), "layers": conn.stats.get("layers")},
+                )
+            )
         art = _timed(stats, "compare_s1_artwork", lambda: _artwork_findings(s1, conn))
         art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc)))
         report.findings.extend(_gate_artwork(art, s1, stats))

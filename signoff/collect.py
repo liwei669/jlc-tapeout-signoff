@@ -334,6 +334,15 @@ def collect(
             json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         result.steps.append({"step": "open_pcb", "ms": int((time.time() - t0) * 1000)})
+        # 多 Board / 多 PCB 工程（例如核心板 + 测试底板）一次只导出一个 PCB，必须说清楚
+        boards = info.get("boards") or []
+        pcbs = info.get("pcbs") or []
+        if len(boards) > 1 or len(pcbs) > 1:
+            chosen = (info.get("current") or {}).get("name") or (pcbs[0].get("name") if pcbs else "")
+            result.warnings.append(
+                f"工程含 {len(boards)} 个 Board / {len(pcbs)} 个 PCB，本次只导出并签核第一个（{chosen}）；"
+                "其余 Board/PCB 需要分别导出后各自签核"
+            )
 
         exports = [
             ("gerber", "10_gerber.js", 180_000, "gerber.zip"),

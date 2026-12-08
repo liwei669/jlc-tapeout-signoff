@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
-STALE_COUNTS = ("121 个", "124 个", "126 个", "128 个", "130 个")
+STALE_COUNTS = ("121 个", "124 个", "126 个", "128 个", "130 个", "133 个", "135 个", "138 个", "139 个")
 
 
 def markdown_files() -> list[Path]:
@@ -38,6 +38,22 @@ def check_links(problems: list[str]) -> None:
                 continue
             if not (md.parent / clean).resolve().exists():
                 problems.append(f"{md.relative_to(ROOT)}: 链接目标不存在 {target}")
+
+
+def current_test_count() -> int:
+    total = 0
+    for test_file in ROOT.glob("test_signoff*.py"):
+        total += len(re.findall(r"^\s+def test_", test_file.read_text(encoding="utf-8"), re.MULTILINE))
+    return total
+
+
+def check_current_test_count(problems: list[str]) -> None:
+    """README 与验收表里的用例数必须与测试文件里的实际数量一致。"""
+    expected = f"{current_test_count()} 个"
+    for name in ("README.md", "docs/acceptance.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        if expected not in text:
+            problems.append(f"{name}: 未出现当前用例数 {expected}")
 
 
 def check_stale_numbers(problems: list[str]) -> None:
@@ -127,6 +143,7 @@ def main() -> int:
     problems: list[str] = []
     check_links(problems)
     check_stale_numbers(problems)
+    check_current_test_count(problems)
     check_versions(problems)
     check_sensitive(problems)
     check_files(problems)

@@ -44,6 +44,8 @@ class RasterConfig:
     margin_mm: float = 0.5
     # 焊盘采样半径（mm）；0 表示按焊盘尺寸自动估算
     pad_sample_radius_mm: float = 0.0
+    # 栅格像素上限：超过就按面积等比放粗分辨率，并在报告里声明（防止超大板 OOM）
+    max_pixels: int = 8_000_000
 
 
 @dataclass
@@ -594,6 +596,59 @@ def _aggregate_pad_geometry(pad: Pad, details: list[tuple[str, float, float, flo
     return cover, worst
 
 
+def _pour_membership(
+    regions: list[tuple[int, Region]],
+    points: list[tuple[float, float]],
+    tr: Transform,
+) -> list[list[int]]:
+    """批量判定"每个点落在哪些铺铜里"，返回与 points 等长的 pid 列表。
+
+    为什么要栅格化：铺铜是超大多边形（实测 8 层板上单个轮廓 3.6 万个顶点），
+    逐点做几何射线法需要 O(点 × 铺铜 × 顶点)，8 层板要几分钟。
+    这里对每块铺铜只在它自己的包围盒里画一次位图，再查落在包围盒内的点；
+    总代价降到 O(铺铜数 × 自身面积)，并且保留"同一位置可能属于多块铺铜"的语义
+    （只存单一像素值会丢掉重叠信息，实测会让 CH224K 的 VBUS 误判成开路）。
+    """
+    hits: list[list[int]] = [[] for _ in points]
+    if not regions or not points:
+        return hits
+    res = tr.res
+    px = [tr.to_px(x, y) for x, y in points]
+    for pid, region in regions:
+        xs = [p[0] for p in region.points]
+        ys = [p[1] for p in region.points]
+        if len(xs) < 3:
+            continue
+        x0, x1 = min(xs), max(xs)
+        y0, y1 = min(ys), max(ys)
+        candidates = [
+            index
+            for index, (x, y) in enumerate(points)
+            if x0 <= x <= x1 and y0 <= y <= y1
+        ]
+        if not candidates:
+            continue
+        width = max(1, int(np.ceil((x1 - x0) / res)) + 1)
+        height = max(1, int(np.ceil((y1 - y0) / res)) + 1)
+        img = Image.new("L", (width, height), 0)
+        draw = ImageDraw.Draw(img)
+
+        def local(px_mm: float, py_mm: float) -> tuple[float, float]:
+            return ((px_mm - x0) / res, (y1 - py_mm) / res)
+
+        draw.polygon([local(a, b) for a, b in region.points], fill=255)
+        for hole in getattr(region, "holes", ()) or ():
+            if len(hole) >= 3:
+                draw.polygon([local(a, b) for a, b in hole], fill=0)
+        mask = np.asarray(img, dtype=np.uint8) > 127
+        for index in candidates:
+            ix = int(round((points[index][0] - x0) / res))
+            iy = int(round((y1 - points[index][1]) / res))
+            if 0 <= ix < width and 0 <= iy < height and mask[iy, ix]:
+                hits[index].append(pid)
+    return hits
+
+
 def build_connectivity(
     images: dict[str, GerberImage],
     drills: list[DrillFile],
@@ -606,11 +661,22 @@ def build_connectivity(
     min_x, min_y, max_x, max_y = _board_bounds(copper, drills, pads)
     min_x -= cfg.margin_mm
     min_y -= cfg.margin_mm
-    width = int(np.ceil((max_x - min_x + 2 * cfg.margin_mm) / cfg.resolution_mm)) + 1
-    height = int(np.ceil((max_y - min_y + 2 * cfg.margin_mm) / cfg.resolution_mm)) + 1
+    res = cfg.resolution_mm
+    width = int(np.ceil((max_x - min_x + 2 * cfg.margin_mm) / res)) + 1
+    height = int(np.ceil((max_y - min_y + 2 * cfg.margin_mm) / res)) + 1
+    coarsened = False
+    # 安全阀：超大板（例如 8 层 300mm 见方）在 0.05mm 栅格下会到几千万像素，
+    # 内存与耗时都不可接受。按面积等比放大栅格，保证像素数不超过上限，
+    # 并在报告里显式声明（RASTER_RES_COARSENED），不静默改变精度。
+    if cfg.max_pixels and width * height > cfg.max_pixels:
+        scale = math.sqrt((width * height) / cfg.max_pixels)
+        res = max(cfg.resolution_mm, math.ceil(cfg.resolution_mm * scale * 200) / 200)
+        width = int(np.ceil((max_x - min_x + 2 * cfg.margin_mm) / res)) + 1
+        height = int(np.ceil((max_y - min_y + 2 * cfg.margin_mm) / res)) + 1
+        coarsened = True
     width = min(width, 20000)
     height = min(height, 20000)
-    tr = Transform(min_x=min_x, min_y=min_y, res=cfg.resolution_mm, width=width, height=height)
+    tr = Transform(min_x=min_x, min_y=min_y, res=res, width=width, height=height)
 
     result = ArtworkConnectivity(pads=pads)
     rasters: dict[str, LayerRaster] = {}
@@ -646,37 +712,97 @@ def build_connectivity(
     # 隔离带/热焊盘在导出文件里的写法随软件版本变化，按多边形填色容易假短路；
     # 按归属网络合并既能保住"同一网络靠铺铜连通"的事实，又不会把别的网络连进来。
     pour_regions: dict[str, list[tuple[int, Region]]] = {name: [] for name in order}
-    pour_net: dict[int, str | None] = {}
     for name in order:
         for region in pours[name]:
-            pid = uf.add()
-            inside = [
-                p
-                for p in pads.pads
-                if name in _pad_layers(p, order) and _point_in_region(p.x, p.y, region)
+            pour_regions[name].append((uf.add(), region))
+
+    # 一次性算出"每个焊盘的 5 个采样点（中心 + 四向偏移）落在哪些铺铜里"，
+    # 与旧几何实现 _pad_overlaps_region 的口径一致，但把 O(焊盘 × 铺铜 × 顶点)
+    # 的点判定降成 O(铺铜数 × 自身面积)。
+    pad_layers_cache = [_pad_layers(pad, order) for pad in pads.pads]
+    step = max(tr.res, 0.05)
+    pad_samples: list[list[tuple[float, float]]] = []
+    for pad in pads.pads:
+        dx = min(step, (pad.w or 0.0) * 0.4)
+        dy = min(step, (pad.h or 0.0) * 0.4)
+        pad_samples.append(
+            [
+                (pad.x, pad.y),
+                (pad.x + dx, pad.y),
+                (pad.x - dx, pad.y),
+                (pad.x, pad.y + dy),
+                (pad.x, pad.y - dy),
             ]
-            nets = [p.net for p in inside if p.net and not _is_unknown_net(p.net)]
-            pour_net[pid] = max(set(nets), key=nets.count) if nets else None
-            pour_regions[name].append((pid, region))
+        )
+    pad_order_index = {
+        name: {pid: position for position, (pid, _) in enumerate(pour_regions[name])} for name in order
+    }
+    pad_pours: dict[str, list[list[int]]] = {name: [[] for _ in pads.pads] for name in order}
+    pad_center_pours: dict[str, list[list[int]]] = {name: [[] for _ in pads.pads] for name in order}
+    for name in order:
+        if not pour_regions[name]:
+            continue
+        picked: list[tuple[int, list[tuple[float, float]]]] = []
+        flat: list[tuple[float, float]] = []
+        for index, layers in enumerate(pad_layers_cache):
+            if name not in layers:
+                continue
+            picked.append((index, pad_samples[index]))
+            flat.extend(pad_samples[index])
+        if not flat:
+            continue
+        members = _pour_membership(pour_regions[name], flat, tr)
+        cursor = 0
+        for index, samples in picked:
+            count = len(samples)
+            chunks = members[cursor : cursor + count]
+            cursor += count
+            found = {pid for chunk in chunks for pid in chunk}
+            pad_pours[name][index] = sorted(found, key=pad_order_index[name].get)
+            pad_center_pours[name][index] = list(chunks[0])
+
+    # 铺铜归属网络：只看焊盘中心落在铺铜里的情况（与旧实现一致）
+    pour_net: dict[int, str | None] = {}
+    votes: dict[int, list[str]] = {}
+    for name in order:
+        for index, center in enumerate(pad_center_pours[name]):
+            pad = pads.pads[index]
+            if not center or not pad.net or _is_unknown_net(pad.net):
+                continue
+            for pid in center:
+                votes.setdefault(pid, []).append(pad.net)
+    for pid, names in votes.items():
+        pour_net[pid] = max(set(names), key=names.count)
+    for name in order:
+        for pid, _ in pour_regions[name]:
+            pour_net.setdefault(pid, None)
 
     # 通孔把各层连通域并起来；落在铺铜里的孔把铺铜节点也连上（同网络才连）
+    hole_points = []
+    for drill in drills:
+        for h in drill.holes:
+            if h.plated:
+                hole_points.append((h.x, h.y))
+    hole_pours_by_layer: dict[str, list[list[int]]] = {
+        name: _pour_membership(pour_regions[name], hole_points, tr) for name in order
+    }
+    hole_index = 0
     for drill in drills:
         for h in drill.holes:
             if not h.plated:
                 continue
-            radius = max(cfg.resolution_mm, h.diameter / 4.0)
+            radius = max(tr.res, h.diameter / 4.0)
             hits = []
             for name in order:
                 lbl = _sample_label(rasters[name].labels, tr, h.x, h.y, radius)
                 if lbl > 0:
                     hits.append(node(name, lbl))
-            hole_pours = [
-                pid
-                for name in order
-                for pid, region in pour_regions[name]
-                if _point_in_region(h.x, h.y, region)
-            ]
-            if hole_pours and len({pour_net.get(pid) for pid in hole_pours}) <= 1:
+            hole_pours = [pid for name in order for pid in hole_pours_by_layer[name][hole_index]]
+            hole_index += 1
+            # None 表示这块铺铜没有归到明确网络（例如平面层只盖了无网络焊盘），
+            # 不能拿它当异网络来阻止同网络孔合并；只按已知网络判断。
+            known_nets = {pour_net.get(pid) for pid in hole_pours} - {None}
+            if hole_pours and len(known_nets) <= 1:
                 hits.extend(hole_pours)
             for other in hits[1:]:
                 uf.union(hits[0], other)
@@ -684,9 +810,9 @@ def build_connectivity(
     # 焊盘落在哪些层：只记录"落在哪个节点"，不在这里把多层并起来。
     # 层间导通只由金属化孔负责——这正是能抓住漏孔/孔偏的关键。
     flash_indexes = {name: _FlashIndex(copper[name]) for name in order}
-    for pad in pads.pads:
+    for pad_index, pad in enumerate(pads.pads):
         radius = cfg.pad_sample_radius_mm or max(0.08, min(pad.w, pad.h) / 4.0 if pad.w and pad.h else 0.08)
-        layers = _pad_layers(pad, order)
+        layers = pad_layers_cache[pad_index]
         hits: list[int] = []
         for name in layers:
             lbl = _sample_label(rasters[name].labels, tr, pad.x, pad.y, radius)
@@ -696,12 +822,11 @@ def build_connectivity(
         # 把焊盘节点和铺铜节点并起来，否则同一网络的焊盘会被判成开路。
         pour_owner: int | None = None
         for name in layers:
-            for pid, region in pour_regions[name]:
+            for pid in pad_pours[name][pad_index]:
                 if pad.net and pour_net.get(pid) not in (None, pad.net):
                     continue
-                if _pad_overlaps_region(pad, region, cfg.resolution_mm):
-                    pour_owner = pid
-                    break
+                pour_owner = pid
+                break
             if pour_owner is not None:
                 break
         if not hits:
@@ -759,8 +884,13 @@ def build_connectivity(
         else:
             result.node_label[gid] = f"$NODE{gid}"
 
+    if coarsened:
+        result.warnings.append(
+            f"板面积过大：栅格分辨率由 {cfg.resolution_mm:g}mm 放粗到 {tr.res:g}mm 以控制内存与耗时"
+        )
     result.stats = {
-        "resolution_mm": cfg.resolution_mm,
+        "resolution_mm": round(tr.res, 4),
+        "coarsened": coarsened,
         "grid": [width, height],
         "layers": {name: rasters[name].region_count for name in order},
         "pads": len(pads.pads),
