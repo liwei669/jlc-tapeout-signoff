@@ -27,6 +27,7 @@
 - 报告：`report.json` / `report.md` / `index.html` / `board.png`（顶层红、底层蓝、双层紫；有铜绿圈、缺铜灰叉、问题红环）。
 - 问题定位图：每条 blocker/error 生成 3mm 窗口、4 倍放大的裁图（`crops/`），标十字与红圈，焊盘中心按同网络/异网络着色并标位号引脚，`index.html` 内嵌、`report.json` 记 `finding_crops`。
 - 一页式签核单：`signoff.pdf`（A4）汇总结论、规模、板面图、问题清单、定位图与输入文件 SHA256，可直接打印归档；生成失败只记 warning，不影响 verdict。
+- 离线证据包：`check --bundle` 生成 `signoff-bundle-*.zip`，含报告产物、定位图、签核单、制造包原件与带 SHA256 的 manifest，供离线评审与归档。
 - 缺陷注入基准：36 个单点变异体、11 种类型，召回 36/36，干净板误报 0；快照见 `docs/benchmark.md`。
 - 三块真实工程实测：CH224K PASS 0 条；降压电源板 PASS_WITH_WARNINGS（warn 75、info 2，门控触发）；多层控制板 PASS_WITH_WARNINGS（warn 4、info 1，IPC 覆盖 76.9%）。
 - 性能：核心签核 194–245ms；完整 CLI 1.45–1.56s（含出图、定位图与一页 PDF 签核单）。
@@ -41,7 +42,7 @@
 
 - 中文 README、英文 README、使用手册、设计实现、目标验收表、5 分钟演示分镜、录屏提词卡、基准明细。
 - 演示脚本：`demo/run_demo.ps1`（六步）、`prepare_recording.ps1`（录前预演）、`mutants_demo.py`、`abnormal_demo.py`、`mcp_client_demo.py`、`multivendor_demo.py`。
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 126 个用例、`selftest` 与 `benchmark`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 128 个用例、`selftest` 与 `benchmark`。
 
 ### 已知限制（v0.1.0）
 

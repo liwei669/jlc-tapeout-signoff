@@ -152,6 +152,56 @@ class PipelineTest(unittest.TestCase):
             self.assertFalse(list((Path(tmp) / "crops").glob("*.png")) if (Path(tmp) / "crops").is_dir() else [])
             self.assertNotIn("问题定位图", (Path(tmp) / "index.html").read_text(encoding="utf-8"))
 
+    def test_bundle_is_self_contained_and_verifiable(self):
+        """离线证据包：报告产物 + 制造包 + 清单，清单里的 SHA256 必须对得上。"""
+        import hashlib
+        import zipfile
+
+        from signoff.bundle import build_bundle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run_check(self.package, out_dir=tmp, with_artwork=True)
+            zip_path = Path(tmp) / "bundle.zip"
+            build_bundle(result.report, result.artifacts, zip_path, package_dir=self.package)
+            self.assertTrue(zip_path.is_file())
+            with zipfile.ZipFile(zip_path) as archive:
+                names = set(archive.namelist())
+                self.assertIn("manifest.json", names)
+                self.assertIn("README.txt", names)
+                self.assertIn("report/report.json", names)
+                self.assertIn("report/index.html", names)
+                self.assertIn("report/signoff.pdf", names)
+                self.assertIn("package/gerber.zip", names)
+                manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+                self.assertEqual(manifest["verdict"], result.report.verdict)
+                self.assertEqual(manifest["tool"], "tapeout-signoff")
+                for item in manifest["files"]:
+                    digest = hashlib.sha256(archive.read(item["path"])).hexdigest()
+                    self.assertEqual(digest, item["sha256"], item["path"])
+
+    def test_bundle_contains_crops_for_defects(self):
+        from signoff.bundle import build_bundle
+        from signoff.check import run_check_data
+        from signoff.defects import build_mutants
+        from signoff.package import load_package
+
+        data = load_package(Path(self.package))
+        bridge = next(m for m in build_mutants(data) if m.name.startswith("bridge"))
+        bridge.apply()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                result = run_check_data(data, project="bundle-bridge", out_dir=tmp)
+                self.assertEqual(result.report.verdict, "FAIL")
+                zip_path = Path(tmp) / "bundle.zip"
+                build_bundle(result.report, result.artifacts, zip_path, package_dir=self.package, command="python -m signoff check <pkg>")
+                import zipfile
+
+                with zipfile.ZipFile(zip_path) as archive:
+                    crops = [n for n in archive.namelist() if n.startswith("report/crops/")]
+                    self.assertTrue(crops, "有 blocker 的证据包应包含定位图")
+        finally:
+            bridge.undo()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from . import collect as collect_mod
@@ -82,6 +83,19 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"  ... 其余 {len(report.findings) - args.limit} 条见报告")
     for name, path in result.artifacts.items():
         print(f"{name}: {path}")
+    if args.bundle:
+        from .bundle import build_bundle
+
+        report_dir = Path(result.artifacts.get("json", run_dir)).parent
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        bundle_path = build_bundle(
+            report,
+            result.artifacts,
+            report_dir / f"signoff-bundle-{report.project or 'package'}-{stamp}.zip",
+            package_dir=package,
+            command=f'python -m signoff check "{package}"',
+        )
+        print(f"bundle: {bundle_path}")
     warn_count = report.counts().get("warn", 0)
     if args.strict and warn_count:
         print(f"严格模式：存在 {warn_count} 条 warn，按失败处理（退出码 2）")
@@ -148,6 +162,7 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--limit", type=int, default=30, help="终端最多显示多少条问题")
     k.add_argument("--json", action="store_true", help="额外输出 JSON 明细")
     k.add_argument("--strict", action="store_true", help="严格模式：有 warn 也按失败返回退出码 2")
+    k.add_argument("--bundle", action="store_true", help="额外打一个离线证据包 zip（报告产物 + 制造包 + 清单）")
     k.set_defaults(func=cmd_check)
 
     s = sub.add_parser("selftest", help="用仓库内置真实样本跑一遍（离线）")

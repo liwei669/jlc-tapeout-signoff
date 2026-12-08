@@ -150,6 +150,6 @@ pdf: ...\signoff.pdf
 ## 本卡数字的核对来源
 
 - `docs/benchmark.md`（2026-12-07 快照）：干净板 0 条、36/36、召回 100.0%。
-- `docs/acceptance.md`：三块板结论、126 个 unittest、耗时口径。
+- `docs/acceptance.md`：三块板结论、128 个 unittest、耗时口径。
 - `docs/demo-script.md`：8 个镜头的时间轴与旁白要点。
 - 本机复跑：`--version`、`selftest`、`check`（CH224K 与第三块板）、`benchmark`、`demo\mutants_demo.py`、`demo\abnormal_demo.py` 的终端原文。

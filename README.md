@@ -268,7 +268,7 @@ S3 的物理反推：
 | 从制造文件反推物理连通性，检出开路与短路 | 桥连、孔偏移、漏孔等注入缺陷全部命中 | `short_bridge` 4/4、`drill_shift` 4/4、`drill_delete` 1/1、`pad_missing` 4/4 | 已达成 |
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 36/36，召回 100%，11 种类型分类型均 100% | 已达成 |
 | 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.56s；核心签核 194 到 245ms | 已达成 |
-| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 126 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
+| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 128 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出与判定 | 三块真实板均完成导出与判定：1 块 PASS、2 块 PASS_WITH_WARNINGS（其中 1 块 artwork 结论被门控降级） | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
@@ -312,6 +312,7 @@ python -m signoff --help
 | | `--limit` | 终端最多显示多少条问题，默认 30 |
 | | `--json` | 额外输出 JSON 明细 |
 | `--strict` | 严格模式：存在 warn 也返回退出码 2，便于流水线做零告警门禁 |
+| `--bundle` | 额外打一个离线证据包 zip：报告产物 + 定位图 + 一页签核单 + 制造包原件 + 带 SHA256 的清单 |
 | `selftest` | `--out` | 报告输出目录，默认写在样本目录旁边 |
 | `benchmark` | `target` | 制造包目录，默认用内置样本 |
 | | `--out` | 输出目录，写 `benchmark.json` 与 `benchmark.md` |
@@ -353,6 +354,9 @@ python -m signoff --help
 | `signoff.pdf` | 一页式签核单（A4）：结论徽标、规模、板面图、问题清单、定位图、输入文件 SHA256，可直接打印归档 |
 | `board.png` | 板面证据图：顶层红、底层蓝、双层紫；焊盘有铜绿圈、缺铜灰叉、问题红环 |
 | `crops/` | 每条 blocker/error 的放大定位图：以问题点为中心取 3mm 窗口、按原始栅格 4 倍放大，标十字与红圈，焊盘点按同网络/异网络着色并标位号引脚；`index.html` 内嵌展示 |
+
+要离线归档或发给同事评审，给 `check` 加 `--bundle`：在报告目录生成 `signoff-bundle-<工程>-<时间>.zip`（本机样本约 326 KB），
+里面是报告产物、定位图、一页签核单、制造包原件与带 SHA256 的 `manifest.json`，对方不需要本机 EDA 也能看结论、复核输入。
 
 `index.html` 打开后长这样（注入桥连的 FAIL 报告），判定明细下面是逐条问题定位图：
 
@@ -445,7 +449,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | --- | --- |
 | 独立公开仓库 | 本仓库只包含投板签核工具（`signoff/`、`signoff_mcp.py`、测试、文档、`demo/`），不携带其它产品代码 |
 | 提交记录 | 按里程碑分批提交：导出链路、artwork 反推、拓扑比对、缺陷注入基准、文档与演示脚本；每一步都能用命令复现 |
-| ≥3 个可运行用例 | 126 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
+| ≥3 个可运行用例 | 128 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
 | 真实 I/O | 三块真实嘉立创EDA 工程导出并判定（结果见第 5 节），内置 CH224K 真实制造包快照供离线复现 |
 | 异常处理 | 制造包缺文件 → `SIGNOFF_CRASH`（blocker）+ 退出码 2，报告仍生成；工程路径不存在 → 退出码 1，与「板子不合格」区分 |
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |

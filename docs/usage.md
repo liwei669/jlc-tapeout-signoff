@@ -135,6 +135,25 @@ crops: ...\report\crops
 
 流水线里想“零告警才放行”，给 `check` 加 `--strict`：有 warn 也返回退出码 2。
 
+### 4.5 离线证据包
+
+要把结论发给同事评审、或提交给板厂归档，给 `check` 加 `--bundle`：
+
+```powershell
+python -m signoff check "out\signoff\<工程>-<时间>\package" --bundle
+```
+
+报告目录里会多一个 `signoff-bundle-<工程>-<时间>.zip`（样本约 326 KB），结构：
+
+| 内容 | 说明 |
+| --- | --- |
+| `manifest.json` | 结论、问题计数、生成时间、每个文件的 SHA256、复现命令 |
+| `README.txt` | 给收包人的说明：目录结构、怎么复核、边界 |
+| `report/` | report.json / report.md / index.html / board.png / signoff.pdf / crops/ |
+| `package/` | 本次判定用的制造包原件，可在任何装有本工具的机器上重跑复核 |
+
+对方不需要 EDA 与 Python 就能看结论；要复核判定，对解压出来的 `package/` 重跑一次 `check`，结论应与清单一致。
+
 ## 5. 接进 AI 宿主（可选，约 5 分钟）
 
 服务是标准 stdio MCP，配置见 [`integrations/`](../integrations/README.md)。以 Claude Desktop 为例：把 `integrations/claude_desktop_config.json` 里的占位路径改成本机仓库路径，合并进 `claude_desktop_config.json`，重启宿主。
@@ -165,7 +184,7 @@ crops: ...\report\crops
 signoff/            判定逻辑（导出、解析、栅格、拓扑、报告）
 signoff/js/         嘉立创EDA 扩展脚本，每个产物一个
 signoff_mcp.py      stdio MCP 服务
-test_signoff_*.py   126 个离线单元测试
+test_signoff_*.py   128 个离线单元测试
 demo/               演示与预演脚本
 docs/               设计实现、验收表、演示分镜、提词卡、提交文案、证据
 integrations/       Claude Desktop / Cursor / VS Code 的 MCP 配置
