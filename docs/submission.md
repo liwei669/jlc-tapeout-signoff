@@ -30,6 +30,8 @@
 
 - 话题标签（GitHub Topics）：`eda` `lceda` `jlcpcb` `gerber` `pcb` `tapeout` `ipc-d-356` `excellon` `mcp` `hardware`
 
+评委速览：[实测总览](evaluation.md)（13 块工程实测、缺陷基准 36/36、性能与已知边界一页看完）。
+
 ## 二、视频信息
 
 - 标题（任选其一）：

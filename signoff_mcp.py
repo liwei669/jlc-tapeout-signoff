@@ -305,13 +305,16 @@ async def _check_package(
     *,
     with_artwork: bool = True,
     out_dir: str = "",
+    resolution_mm: float | None = None,
 ) -> dict[str, Any]:
     try:
         target = access.resolve_read(package_path)
         package = _locate_package(target)
         run_dir = access.resolve_write(out_dir) if str(out_dir or "").strip() else None
         started = time.perf_counter()
-        result = await asyncio.to_thread(check_func, package, out_dir=run_dir, with_artwork=bool(with_artwork))
+        result = await asyncio.to_thread(
+            check_func, package, out_dir=run_dir, with_artwork=bool(with_artwork), resolution_mm=resolution_mm
+        )
         elapsed_ms = int((time.perf_counter() - started) * 1000)
     except (ValueError, OSError) as exc:
         return {"ok": False, "error": _read_error(exc)}
@@ -500,6 +503,7 @@ def create_signoff_server(
         package_path: str,
         with_artwork: bool = True,
         out_dir: str = "",
+        resolution_mm: float | None = None,
     ) -> dict[str, Any]:
         """对已导出的制造包做离线签核（纯本地，不调用 EDA）。
 
@@ -508,7 +512,12 @@ def create_signoff_server(
         out_dir 非空时把 JSON/Markdown/HTML 报告写到 --out-root 下的该目录，并在 report_paths 返回路径。
         """
         return await _check_package(
-            access, checker, package_path, with_artwork=with_artwork, out_dir=out_dir
+            access,
+            checker,
+            package_path,
+            with_artwork=with_artwork,
+            out_dir=out_dir,
+            resolution_mm=resolution_mm,
         )
 
     @server.tool(annotations=export)

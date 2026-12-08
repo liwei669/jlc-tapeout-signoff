@@ -64,6 +64,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
 
     summary = run_batch(
         args.root,
+        resolution_mm=args.resolution,
         out_root=args.out or "out/batch",
         with_artwork=not args.no_artwork,
     )
@@ -257,6 +258,12 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--out", default="out/batch", help="汇总与各块报告的输出根目录（默认 out/batch）")
     t.add_argument("--no-artwork", action="store_true", help="跳过 Gerber 反推连通性")
     t.add_argument("--strict", action="store_true", help="严格模式：有 warn 也按失败返回退出码 2")
+    t.add_argument(
+        "--resolution",
+        type=float,
+        default=None,
+        help="artwork 栅格分辨率（mm，默认 0.05），批量时统一应用",
+    )
     t.set_defaults(func=cmd_batch)
 
     e = sub.add_parser("explain", help="查问题代码的中文含义（离线，不需要 MCP 宿主）")

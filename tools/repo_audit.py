@@ -130,6 +130,7 @@ def check_files(problems: list[str]) -> None:
         "docs/ci.md",
         "docs/evidence/multilayer-boards.md",
         "docs/results.md",
+        "docs/evaluation.md",
         "signoff/batch.py",
         "signoff/bundle.py",
         "signoff/pdf.py",

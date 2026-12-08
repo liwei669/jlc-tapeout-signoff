@@ -154,7 +154,7 @@ class SignoffMcpTests(unittest.TestCase):
     def test_package_and_collect_output_forms_are_recognized(self) -> None:
         captured: list[Path] = []
 
-        def stub_check(package, *, out_dir=None, with_artwork=True):
+        def stub_check(package, *, out_dir=None, with_artwork=True, resolution_mm=None):
             captured.append(Path(package))
             return SimpleNamespace(report=_FakeReport(), artifacts={}, inputs={})
 

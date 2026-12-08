@@ -53,6 +53,7 @@ def run_batch(
     *,
     out_root: str | Path,
     with_artwork: bool = True,
+    resolution_mm: float | None = None,
 ) -> dict:
     """逐块签核并写汇总；返回 summary 字典。"""
     base = Path(root).resolve()
@@ -63,7 +64,9 @@ def run_batch(
     for package in packages:
         name = package.parent.name if package.name == "package" else package.name
         run_dir = out_base / name
-        result = check_with_guard(package, out_dir=run_dir, with_artwork=with_artwork)
+        result = check_with_guard(
+            package, out_dir=run_dir, with_artwork=with_artwork, resolution_mm=resolution_mm
+        )
         report = result.report
         items.append(
             {

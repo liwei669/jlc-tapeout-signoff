@@ -357,6 +357,8 @@ python -m signoff --help
 | | `--out` | 输出目录，默认放在工程导出目录下的 `report/` |
 | | `--no-artwork` | 跳过 Gerber 反推连通性，只做源侧对账 |
 | | `--resolution` | artwork 栅格分辨率（mm，默认 0.05）；稠密板可用 0.025 复核可疑短路 |
+
+`batch` 与 MCP 的 `signoff_check_package` 同样支持 `resolution`/`resolution_mm` 参数，口径与 `check` 一致。
 | | `--limit` | 终端最多显示多少条问题，默认 30 |
 | | `--json` | 额外输出 JSON 明细 |
 | `--strict` | 严格模式：存在 warn 也返回退出码 2，便于流水线做零告警门禁 |
@@ -508,7 +510,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |
 | 话题标签 | `#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛` |
 
-配套文档：[提交前清单](docs/pre-submit-checklist.md)、[CI 说明与开发期降噪](docs/ci.md)、[评审期复跑记录](docs/results.md)、[使用手册](docs/usage.md)、[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)、[录屏提词卡](docs/record-card.md)、[提交页文案](docs/submission.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)、[变更记录](CHANGELOG.md)。
+配套文档：[实测总览（评审速览）](docs/evaluation.md)、[提交前清单](docs/pre-submit-checklist.md)、[CI 说明与开发期降噪](docs/ci.md)、[评审期复跑记录](docs/results.md)、[使用手册](docs/usage.md)、[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)、[录屏提词卡](docs/record-card.md)、[提交页文案](docs/submission.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)、[变更记录](CHANGELOG.md)。
 
 ## 13. 许可
 

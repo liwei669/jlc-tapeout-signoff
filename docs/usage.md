@@ -136,6 +136,25 @@ python -m signoff batch "out\signoff" --out out\batch
 
 查单个代码：`python -m signoff explain ARTWORK_SHORT`；列出全部：`python -m signoff explain`（离线，不需要 MCP 宿主）。
 
+### 4.2.1 可疑短路复核：改用更细栅格
+
+默认栅格 0.05mm。稠密板（BGA、DDR 总线）上如果怀疑某条短路是像素取整造成的假阳性，
+可以用更细的栅格重跑一次对比：
+
+```powershell
+python -m signoff check out\signoff\<工程>-<时间>\package --resolution 0.025
+```
+
+报告 `stats.artwork.resolution_mm` 会记录实际分辨率。判定不变时说明是结构问题；
+更细栅格下消失的，多半是像素取整造成的假短路。批量与 MCP 用同一口径：
+`batch <目录> --resolution 0.025`、MCP `signoff_check_package(..., resolution_mm=0.025)`。
+
+### 4.2.2 多层板的读法
+
+- `STACKUP_MULTILAYER_ASSUMPTION`（warn）表示按"通孔连通所有铜层"建模，盲孔/埋孔未建模；
+- `MULTI_BOARD_PARTIAL`（warn）表示工程含多个 Board，本包只覆盖其中一个 PCB；
+- `ARTWORK_MODEL_LOW_CONFIDENCE`（warn）表示本轮 artwork 结论被门控降级，需人工复核铺铜。
+
 ### 4.3 按坐标回到 EDA 里定位
 
 每条 error/blocker 都带 `@(x, y)` 毫米坐标与位号引脚，两种用法：
