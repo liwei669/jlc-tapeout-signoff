@@ -115,6 +115,37 @@ def _fetch_with_curl(url: str) -> dict | None:
         return None
 
 
+def fetch_text(url: str, attempts: int = 2) -> tuple[int, str] | None:
+    """取网页文本：先 urllib，失败退回系统 curl（带 -L 跟随跳转）。"""
+    import shutil
+
+    for _ in range(attempts):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as response:
+                return response.status, response.read().decode("utf-8", "replace")
+        except (urllib.error.URLError, TimeoutError):
+            continue
+    curl = shutil.which("curl") or shutil.which("curl.exe")
+    if not curl:
+        return None
+    try:
+        completed = subprocess.run(
+            [curl, "-sSL", "--max-time", "30", "-w", "\n%{http_code}", url],
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    body, _, status = completed.stdout.rpartition("\n")
+    try:
+        return int(status.strip()), body
+    except ValueError:
+        return None
+
+
 def fetch_json(url: str, attempts: int = 3) -> dict | None:
     last_error: Exception | None = None
     for index in range(attempts):
@@ -161,13 +192,13 @@ def check_online() -> None:
     else:
         record(False, "最新 CI 通过", "查询不到 workflow run")
 
-    try:
-        with urllib.request.urlopen(urllib.request.Request(PAGES_URL, headers=UA), timeout=30) as response:
-            body = response.read().decode("utf-8", "replace")
-        record(response.status == 200, "在线示例可访问", PAGES_URL)
-        record("在线示例报告" in body, "在线示例页含说明横幅", "")
-    except (urllib.error.URLError, TimeoutError):
+    page = fetch_text(PAGES_URL)
+    if page is None:
         record(False, "在线示例可访问", PAGES_URL)
+    else:
+        status, body = page
+        record(status == 200, "在线示例可访问", f"{PAGES_URL} -> HTTP {status}")
+        record("在线示例报告" in body, "在线示例页含说明横幅", "")
 
 
 def main() -> int:
