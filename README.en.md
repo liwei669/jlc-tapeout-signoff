@@ -195,7 +195,7 @@ Sample: CH224K sink module (public reference design), a real LCEDA Pro project f
 | error / blocker / warn | 0 / 0 / 0 |
 | Two-source consistency | 0 endpoint-topology differences between S1 and S2; 100% (51/51) IPC-356 coverage of S2, with 0 netlist reconciliation differences and 0 coordinate discrepancies |
 | Core sign-off time | 194–245 ms on repeat runs (226–245 ms recently; 289 ms including cold start); artwork reconstruction accounts for about 202–221 ms |
-| Full CLI time | 1.45–1.56 s (includes `board.png`, locator images and the one-page PDF sign-off sheet) |
+| Full CLI time | 1.45–1.7 s (includes `board.png`, locator images and the one-page PDF sign-off sheet; the upper end is older hardware or a busy machine) |
 
 The per-stage breakdown is written into `report.json` under `stats` (`artwork_ms`, `topology_s1_s2_ms`, `pad_positions_ms`, ...). Absolute timings depend on machine load; verdicts and recall do not change across runs.
 

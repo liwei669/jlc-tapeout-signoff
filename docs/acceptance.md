@@ -10,7 +10,7 @@
 | 三方网表等价可判定，且好板零误报 | S1 与 S2 的器件端点拓扑 0 差异，S2 与 IPC-356 在覆盖率 100% 下网表 0 差异；好板 verdict 为 PASS，error 与 warning 均为 0 | S1/S2 端点拓扑 0 条差异，S2/IPC-356 覆盖率 100%（51/51）、对账 0 条差异；CH224K `结论：PASS  无问题`，0 error、0 blocker、0 warn | 已达成 |
 | 从制造文件反推物理连通性，检出开路与短路 | 桥连、钻孔偏移、漏孔等注入缺陷全部命中 | `short_bridge` 4/4、`drill_shift` 4/4、`drill_delete` 1/1、`pad_missing` 4/4；注入桥连后报告 `结论：FAIL   blocker=1`，单条 `[blocker] ARTWORK_SHORT U2.4 ... DM + DP` | 已达成 |
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 36 个真实变异体命中 36 个，召回 100%；11 种类型分类型召回均为 100%；干净板误报 0 条 | 已达成 |
-| 单板检查小于 2 秒 | 单次 `check` 墙钟时间含 artwork 反推与出图 | 完整 CLI 复跑 1.45s 到 1.56s（含 `board.png`、定位图与一页签核单 PDF）；核心签核 194ms 到 245ms（首跑含冷启动 289ms），变异体平均 199ms 到 210ms | 已达成 |
+| 单板检查小于 2 秒 | 单次 `check` 墙钟时间含 artwork 反推与出图 | 完整 CLI 复跑 1.45s 到 1.7s（含 `board.png`、定位图与一页签核单 PDF；高负载时偏上界）；核心签核 194ms 到 245ms（首跑含冷启动 289ms），变异体平均 199ms 到 241ms | 已达成 |
 | 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 133 个 unittest 全绿（`test_signoff_*.py`，含 MCP 服务 9 个，覆盖解析、拓扑比对、栅格、流程、基准）；另有冻结真实样本，`selftest` 与 `benchmark` 离线可复现 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创 EDA 公开扩展 API，不依赖 PCB_Dfm 等私有化构建或云端服务 | 导出只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer.getStackup`、`sys_FileSystem`；`check`、`selftest`、`benchmark` 完全离线 | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出并给出判定 | 三块真实板均完成导出与判定：CH224K PASS 0 条；MP4573 PASS_WITH_WARNINGS（warn 75、info 2，artwork 冲突比 1.26 触发置信度门控）；多层控制板 PASS_WITH_WARNINGS（warn 4、info 1，IPC 覆盖率 76.9%） | 已达成 |
@@ -31,6 +31,7 @@
 | 缺陷注入基准 | `out/benchmark/benchmark.json`、`benchmark.md` | 36 个变异体的期望代码、命中代码、耗时、召回 |
 | 冻结真实样本 | `signoff/fixtures/ch224k/` | 仓库内可直接跑的制造包快照 |
 | 自动化测试 | `test_signoff_*.py` | 133 个用例 |
+| 全新克隆复现 | `docs/evidence/fresh-clone-check.md` | 独立临时目录新克隆 + 新 venv，测试/自检/基准/签核/批量/证据包全部跑通（89 文件、1.61 MB） |
 | 在线示例报告 | https://liwei669.github.io/jlc-tapeout-signoff/ | 注入桥连后的真实 FAIL 报告（静态页面），评委无需安装即可查看结论、定位图与输入哈希 |
 | 离线证据包 | `out/<项目>/signoff-bundle-*.zip`（`check --bundle`） | 报告产物 + 定位图 + 一页签核单 + 制造包原件 + 带 SHA256 的 manifest |
 | MCP 服务 | `signoff_mcp.py`、`test_signoff_mcp.py` | 服务名 `tapeout-signoff`，工具名与边界见 README 第 10 节（MCP 服务） |
@@ -64,7 +65,7 @@ Windows 下把 `python` 换成 `.\.venv\Scripts\python.exe`。
 ## 口径说明
 
 - 本表只记录已实测的数字。“待核”“未核验”一律保留原样，不用“基本可用”“预计通过”替代。
-- 194ms 到 245ms 是核心签核（含 artwork 反推、不含出图）的耗时，变异体平均 199ms 到 210ms 是 36 次单点变异签核的平均值，完整 CLI 含全部产物后是 1.45s 到 1.56s；三者口径不同，不可互相替代。机器负载会影响绝对耗时，结论与召回在复跑中不变。
+- 194ms 到 245ms 是核心签核（含 artwork 反推、不含出图）的耗时，变异体平均 199ms 到 241ms 是 36 次单点变异签核的平均值，完整 CLI 含全部产物后是 1.45s 到 1.7s；三者口径不同，不可互相替代。机器负载会影响绝对耗时，结论与召回在复跑中不变。
 - 基准里的“命中”是按变异体声明的允许代码集合判定的，不是“报告里出现任何一条问题就算过”；口径写在 `docs/tapeout-signoff.md` 第 6 节。
 - 三块板的结论不可简化成“全部通过”：PASS 表示 0 条 error/blocker/warn，PASS_WITH_WARNINGS 表示存在需要人工确认的提示，其中 `ARTWORK_MODEL_LOW_CONFIDENCE` 明确表示当轮不对 artwork 下结论。
 - 签核结论是“制造文件与设计意图是否一致”的静态证据，不等于板厂实际工艺能力，也不替代官方 DRC/ERC 与人工评审。

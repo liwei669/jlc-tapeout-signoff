@@ -196,7 +196,7 @@ S3 的物理反推：
 | error / blocker / warn | 0 / 0 / 0 |
 | 两源一致性 | S1 与 S2 端点拓扑 0 条差异；S2 与 IPC-356 覆盖率 100%（51/51），网表对账与坐标核对均 0 条差异 |
 | 核心签核耗时 | 复跑 194 到 245ms（近期 226 到 245ms；首次运行含冷启动 289ms）；其中 artwork 反推约 202 到 221ms |
-| 完整 CLI 耗时 | 1.45 到 1.56s（含 `board.png`、问题定位图与一页签核单 PDF 的生成） |
+| 完整 CLI 耗时 | 1.45 到 1.7s（含 `board.png`、定位图与一页签核单 PDF；旧机或高负载时偏上界） |
 
 耗时分解写在 `report.json` 的 `stats` 里（`artwork_ms`、`topology_s1_s2_ms`、`pad_positions_ms` 等）；机器负载会影响绝对耗时，结论与召回在复跑中不变。
 
@@ -283,6 +283,7 @@ S3 的物理反推：
 | 从制造文件反推物理连通性，检出开路与短路 | 桥连、孔偏移、漏孔等注入缺陷全部命中 | `short_bridge` 4/4、`drill_shift` 4/4、`drill_delete` 1/1、`pad_missing` 4/4 | 已达成 |
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 36/36，召回 100%，11 种类型分类型均 100% | 已达成 |
 | 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.56s；核心签核 194 到 245ms | 已达成 |
+| 全新克隆可复现 | 新克隆 + 新 venv + `pip install -r requirements.txt` 后，测试/自检/基准/签核/批量/证据包全部跑通 | 独立临时目录实测通过（89 文件、1.61 MB），记录见 `docs/evidence/fresh-clone-check.md` | 已达成 |
 | 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 133 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出与判定 | 三块真实板均完成导出与判定：1 块 PASS、2 块 PASS_WITH_WARNINGS（其中 1 块 artwork 结论被门控降级） | 已达成 |
