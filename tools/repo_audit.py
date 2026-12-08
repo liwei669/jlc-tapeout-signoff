@@ -124,6 +124,7 @@ def check_files(problems: list[str]) -> None:
         "tools/build_pages.py",
         "docs/ci.md",
         "docs/evidence/multilayer-boards.md",
+        "docs/evidence/readme-walkthrough.md",
         "docs/results.md",
         "docs/evaluation.md",
         "signoff/batch.py",

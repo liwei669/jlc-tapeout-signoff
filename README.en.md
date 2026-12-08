@@ -20,7 +20,7 @@ CLI entry point: `python -m signoff`. Python package: `signoff`. MIT licensed.
 | --- | --- |
 | **The question it answers** | Does the board built from this fabrication package have the connectivity the design intends |
 | **Why not DRC / IPC-356** | Both live inside the EDA and are produced by the same exporter; this tool reconstructs physical copper connectivity from Gerber and drill data, so it can catch exporter mistakes independently |
-| **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 149 offline tests, 1.45–1.56 s for a full set of artifacts per board |
+| **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 149 offline tests, 1.45–1.85 s for a full set of artifacts per board |
 | **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
 | **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
 | **Interfaces** | Five CLI subcommands plus a stdio MCP server (Claude Desktop / Cursor / VS Code) |
@@ -196,7 +196,7 @@ Sample: CH224K sink module (public reference design), a real LCEDA Pro project f
 | Verdict | PASS |
 | error / blocker / warn | 0 / 0 / 0 |
 | Two-source consistency | 0 endpoint-topology differences between S1 and S2; 100% (51/51) IPC-356 coverage of S2, with 0 netlist reconciliation differences and 0 coordinate discrepancies |
-| Core sign-off time | 124–140 ms on repeat runs after indexing pad flashes and bounding-box prefiltering pour point tests (previously 194–245 ms) |
+| Core sign-off time | about 100–160 ms on repeat runs after indexing pad flashes and batching pour-point tests (previously 194–245 ms; varies with machine load) |
 | Full CLI time | 1.45–1.85 s (includes `board.png`, locator images and the one-page PDF sign-off sheet; depends on machine load) |
 
 The per-stage breakdown is written into `report.json` under `stats` (`artwork_ms`, `topology_s1_s2_ms`, `pad_positions_ms`, ...). Absolute timings depend on machine load; verdicts and recall do not change across runs.
