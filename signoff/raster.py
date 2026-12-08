@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import math
 
@@ -305,8 +306,9 @@ def _sample_label(labels: np.ndarray, tr: Transform, x: float, y: float, radius_
     window = window[window > 0]
     if window.size == 0:
         return 0
-    vals, counts = np.unique(window, return_counts=True)
-    return int(vals[int(np.argmax(counts))])
+    # 窗口只有几像素见方，bincount 比 unique+argmax 快一档（实测 5 万次采样省约 1 秒）
+    counts = np.bincount(window)
+    return int(np.argmax(counts))
 
 
 # ---------------------------------------------------------------------------
@@ -390,16 +392,52 @@ def _pad_layer_geometry(
     return out
 
 
-def _point_in_ring(pt: tuple[float, float], ring: tuple[tuple[float, float], ...]) -> bool:
+@lru_cache(maxsize=16384)
+def _ring_bounds_cached(ring: tuple[tuple[float, float], ...]) -> tuple[float, float, float, float]:
+    """轮廓包围盒（缓存）；4 层板上"点在不在铺铜里"会调用几百万次。"""
+    xs = [p[0] for p in ring]
+    ys = [p[1] for p in ring]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+# 归一化后的轮廓缓存：id(ring) -> (ring 本身, 元组化轮廓, 包围盒)。
+# value 里保留 ring 的强引用，避免对象被回收后 id 复用导致取到别的轮廓的包围盒。
+# 实测 4 层大板会被调用几百万次，每次现场 tuple 化会吃掉几十秒。
+_RING_CACHE: dict[int, tuple[object, tuple[tuple[float, float], ...], tuple[float, float, float, float]]] = {}
+
+
+def _ring_box(ring) -> tuple[tuple[tuple[float, float], ...], tuple[float, float, float, float]]:
+    """把轮廓归一成可哈希元组并返回包围盒（带 id 级缓存）。"""
+    key = id(ring)
+    hit = _RING_CACHE.get(key)
+    if hit is not None and hit[0] is ring:
+        return hit[1], hit[2]
+    if isinstance(ring, tuple) and (not ring or isinstance(ring[0], tuple)):
+        normalized = ring
+    else:
+        normalized = tuple(tuple(point) for point in ring)
+    bounds = _ring_bounds_cached(normalized)
+    if len(_RING_CACHE) > 20000:
+        _RING_CACHE.clear()
+    _RING_CACHE[key] = (ring, normalized, bounds)
+    return normalized, bounds
+
+
+def _point_in_ring(pt: tuple[float, float], ring) -> bool:
     """射线法：点是否在多边形轮廓内。"""
+    if len(ring) < 3:
+        return False
+    normalized, (x0, y0, x1, y1) = _ring_box(ring)
     x, y = pt
+    if x < x0 or x > x1 or y < y0 or y > y1:
+        return False
     inside = False
-    n = len(ring)
+    n = len(normalized)
     for i in range(n):
-        x1, y1 = ring[i]
-        x2, y2 = ring[(i + 1) % n]
-        if (y1 > y) != (y2 > y):
-            xin = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+        ax, ay = normalized[i]
+        bx, by = normalized[(i + 1) % n]
+        if (ay > y) != (by > y):
+            xin = ax + (y - ay) * (bx - ax) / (by - ay)
             if x < xin:
                 inside = not inside
     return inside
@@ -429,8 +467,75 @@ def _pad_overlaps_region(pad: Pad, region: Region, resolution: float) -> bool:
     return any(_point_in_region(x, y, region) for x, y in points)
 
 
+class _FlashIndex:
+    """按固定网格索引一层的焊盘闪光。
+
+    为什么要索引：线性扫描是 O(焊盘数 × 闪光数)。实测 4 层板（154 个焊盘、每层 4000+
+    个闪光、按 IPC 展开 4320 个采样点）要 41 秒，几乎全耗在"每个焊盘扫一遍全部闪光"上。
+    按 1mm 网格分桶后，每次只查 3×3 邻格，耗时降到百毫秒级。
+    """
+
+    __slots__ = ("cell", "buckets")
+
+    def __init__(self, image: GerberImage, cell: float = 1.0) -> None:
+        self.cell = cell
+        self.buckets: dict[tuple[int, int], list[Flash]] = {}
+        for flash in image.flashes or ():
+            if not getattr(flash, "dark", True):
+                continue
+            key = (int(math.floor(flash.x / cell)), int(math.floor(flash.y / cell)))
+            self.buckets.setdefault(key, []).append(flash)
+
+    def candidates(self, x: float, y: float, radius: float):
+        reach = max(1, int(math.ceil(radius / self.cell)))
+        cx = int(math.floor(x / self.cell))
+        cy = int(math.floor(y / self.cell))
+        for dx in range(-reach, reach + 1):
+            for dy in range(-reach, reach + 1):
+                bucket = self.buckets.get((cx + dx, cy + dy))
+                if bucket:
+                    for flash in bucket:
+                        yield flash
+
+    def nearest(self, x: float, y: float, radius: float):
+        """返回半径内"面积最大、其次距离最近"的闪光；没有则 None。
+
+        面积优先是为了避开散热孔/过孔小闪光：同一位置既有大焊盘闪光又有小孔闪光时，
+        要认焊盘那个，否则覆盖率会被算成几十分之一。
+        """
+        best = None
+        best_key = None
+        for flash in self.candidates(x, y, radius):
+            d = math.hypot(flash.x - x, flash.y - y)
+            if d > radius:
+                continue
+            area = (flash.w or 0.0) * (flash.h or 0.0)
+            key = (area, -d)
+            if best_key is None or key > best_key:
+                best, best_key = flash, key
+        return best
+
+    def closest(self, x: float, y: float, radius: float):
+        """返回半径内距离最近的闪光（同距离时取面积大的），用于"坐标对位"判定。"""
+        best = None
+        best_key = None
+        for flash in self.candidates(x, y, radius):
+            d = math.hypot(flash.x - x, flash.y - y)
+            if d > radius:
+                continue
+            area = (flash.w or 0.0) * (flash.h or 0.0)
+            # 距离优先（保留 1e-6 精度），同位置叠着的大小闪光取大的那个
+            key = (round(d, 6), -area)
+            if best_key is None or key < best_key:
+                best, best_key = flash, key
+        return best
+
+
 def _pad_flash_geometry(
-    images: dict[str, GerberImage], pad: Pad, layers: list[str]
+    images: dict[str, GerberImage],
+    pad: Pad,
+    layers: list[str],
+    indexes: dict[str, _FlashIndex] | None = None,
 ) -> list[tuple[str, float, float, float]]:
     """按"最近焊盘闪光"衡量覆盖与偏移，返回 [(层, 覆盖率, dx_mm, dy_mm)]。
 
@@ -442,22 +547,25 @@ def _pad_flash_geometry(
     # 闪光认成自己的（0.5mm 间距的 QFN 上会直接把偏移算成半脚距）。
     tol = max(0.3, 0.6 * min(pad.w or 0.0, pad.h or 0.0))
     for name in layers:
-        image = images.get(name)
-        if image is None:
-            continue
-        best = None
-        best_key = None
-        for flash in image.flashes:
-            if not flash.dark:
+        if indexes is not None:
+            index = indexes.get(name)
+            best = index.nearest(pad.x, pad.y, tol) if index is not None else None
+        else:
+            image = images.get(name)
+            if image is None:
                 continue
-            d = math.hypot(flash.x - pad.x, flash.y - pad.y)
-            if d > tol:
-                continue
-            area = (flash.w or 0.0) * (flash.h or 0.0)
-            # 同一位置可能既有大焊盘闪光、也有散热孔/过孔小闪光：取面积最大的那个
-            key = (area, -d)
-            if best_key is None or key > best_key:
-                best, best_key = flash, key
+            best = None
+            best_key = None
+            for flash in image.flashes:
+                if not flash.dark:
+                    continue
+                d = math.hypot(flash.x - pad.x, flash.y - pad.y)
+                if d > tol:
+                    continue
+                area = (flash.w or 0.0) * (flash.h or 0.0)
+                key = (area, -d)
+                if best_key is None or key > best_key:
+                    best, best_key = flash, key
         if best is None:
             # 该层连一个接近的闪光都没有：记 0 覆盖率，让"漏画焊盘"能被判出来
             out.append((name, 0.0, 0.0, 0.0))
@@ -467,6 +575,23 @@ def _pad_flash_geometry(
         cover = 1.0 if area_pad <= 0 else (min(1.0, area_flash / area_pad) if area_flash else 0.0)
         out.append((name, cover, best.x - pad.x, best.y - pad.y))
     return out
+
+
+def _aggregate_pad_geometry(pad: Pad, details: list[tuple[str, float, float, float]]) -> tuple[float, tuple[str, float, float, float]]:
+    """把逐层几何汇总成"这个焊盘的覆盖率与最大偏移"。
+
+    通孔焊盘只在顶层/底层出焊盘闪光，内层靠孔与走线连接，内层没有闪光不算漏画，
+    所以取外层的最大值；贴片焊盘只在自己的层上出闪光，取最小值抓漏画/局部断颈。
+    返回 (覆盖率, 偏移最大的那一层明细)。
+    """
+    outer = [item for item in details if item[0] in (TOP, BOTTOM)]
+    considered = outer or details
+    if (pad.side or "").lower() == THROUGH or not outer:
+        cover = max(item[1] for item in considered)
+    else:
+        cover = min(item[1] for item in considered)
+    worst = max(considered, key=lambda item: (item[2] * item[2] + item[3] * item[3]) ** 0.5)
+    return cover, worst
 
 
 def build_connectivity(
@@ -558,6 +683,7 @@ def build_connectivity(
 
     # 焊盘落在哪些层：只记录"落在哪个节点"，不在这里把多层并起来。
     # 层间导通只由金属化孔负责——这正是能抓住漏孔/孔偏的关键。
+    flash_indexes = {name: _FlashIndex(copper[name]) for name in order}
     for pad in pads.pads:
         radius = cfg.pad_sample_radius_mm or max(0.08, min(pad.w, pad.h) / 4.0 if pad.w and pad.h else 0.08)
         layers = _pad_layers(pad, order)
@@ -595,13 +721,13 @@ def build_connectivity(
             hits.append(pour_owner)
             result.pad_pour.add(pad.key)
         # 覆盖率与铜中心偏移：按"最近的焊盘闪光"衡量，抓漏焊盘、局部断颈、单层对位偏差
-        details = _pad_flash_geometry(copper, pad, layers)
+        details = _pad_flash_geometry(copper, pad, layers, flash_indexes)
         if details:
             result.pad_layer_geometry[pad.key] = {
                 name: (round(cover, 3), round(dx, 3), round(dy, 3)) for name, cover, dx, dy in details
             }
-            result.pad_coverage[pad.key] = round(min(d[1] for d in details), 3)
-            worst = max(details, key=lambda d: (d[2] * d[2] + d[3] * d[3]) ** 0.5)
+            cover, worst = _aggregate_pad_geometry(pad, details)
+            result.pad_coverage[pad.key] = round(cover, 3)
             result.pad_offset[pad.key] = (round(worst[2], 3), round(worst[3], 3))
             result.pad_offset_layer[pad.key] = worst[0]
         result.pad_nodes[pad.key] = hits

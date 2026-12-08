@@ -203,8 +203,8 @@ class PipelineTest(unittest.TestCase):
             bridge.undo()
 
 
-    def test_multilayer_board_is_declared_unsupported(self):
-        """多层板必须显式声明内层未校验，不能给出“看起来完整的 PASS”。"""
+    def test_multilayer_board_declares_through_hole_assumption(self):
+        """多层板必须显式声明「通孔全连通」假设，不能给出“看起来全部校验过”的 PASS。"""
         from signoff.check import _check_stackup
 
         four_layer = {
@@ -222,10 +222,11 @@ class PipelineTest(unittest.TestCase):
         }
         findings = _check_stackup(four_layer, {"top": object(), "bottom": object(), "inner1": object(), "inner2": object()})
         codes = {f.code for f in findings}
-        self.assertIn("STACKUP_MULTILAYER_UNSUPPORTED", codes)
-        layer_finding = next(f for f in findings if f.code == "STACKUP_MULTILAYER_UNSUPPORTED")
+        self.assertIn("STACKUP_MULTILAYER_ASSUMPTION", codes)
+        layer_finding = next(f for f in findings if f.code == "STACKUP_MULTILAYER_ASSUMPTION")
         self.assertEqual(layer_finding.severity, "warn")
-        self.assertIn("内层", layer_finding.message)
+        self.assertIn("通孔", layer_finding.message)
+        self.assertIn("盲孔", layer_finding.message)
 
         two_layer = {
             "unit": "mil",
@@ -237,7 +238,7 @@ class PipelineTest(unittest.TestCase):
             ],
         }
         clean = _check_stackup(two_layer, {"top": object(), "bottom": object()})
-        self.assertNotIn("STACKUP_MULTILAYER_UNSUPPORTED", {f.code for f in clean})
+        self.assertNotIn("STACKUP_MULTILAYER_ASSUMPTION", {f.code for f in clean})
         self.assertEqual(clean, [])
 
     def test_explain_codes_covers_multilayer_code(self):
@@ -245,8 +246,8 @@ class PipelineTest(unittest.TestCase):
 
         payload = _explain_payload()
         codes = payload.get("codes") or {}
-        self.assertIn("STACKUP_MULTILAYER_UNSUPPORTED", codes)
-        self.assertEqual(codes["STACKUP_MULTILAYER_UNSUPPORTED"]["severity"], "warn")
+        self.assertIn("STACKUP_MULTILAYER_ASSUMPTION", codes)
+        self.assertEqual(codes["STACKUP_MULTILAYER_ASSUMPTION"]["severity"], "warn")
 
 
     def test_batch_runs_all_packages_and_writes_summary(self):
@@ -354,6 +355,73 @@ class PipelineTest(unittest.TestCase):
             self.assertIn(info["severity"], SEVERITY_LABELS, code)
         self.assertNotIn("S1_S2_NET_SPLIT", SIGNOFF_CODES)
         self.assertNotIn("S1_S2_NET_MERGE", SIGNOFF_CODES)
+
+
+
+    def test_flash_index_finds_nearest_and_largest(self):
+        """闪光索引：覆盖判定要"面积最大"，坐标对位要"距离最近"。"""
+        from signoff.models import Flash, GerberImage
+        from signoff.raster import _FlashIndex
+
+        image = GerberImage(
+            layer="top",
+            flashes=[
+                Flash(x=10.0, y=10.0, shape="rect", w=0.2, h=0.2),
+                Flash(x=10.0, y=10.0, shape="rect", w=1.0, h=1.0),
+                Flash(x=11.5, y=10.0, shape="rect", w=0.5, h=0.5),
+            ],
+        )
+        index = _FlashIndex(image)
+        largest = index.nearest(10.02, 10.02, 1.0)
+        self.assertIsNotNone(largest)
+        self.assertAlmostEqual(largest.w, 1.0, places=3)
+        closest = index.closest(10.02, 10.02, 1.0)
+        self.assertAlmostEqual(closest.w, 1.0, places=3)
+        far = index.closest(10.02, 10.02, 0.2)
+        self.assertAlmostEqual(far.w, 1.0, places=3)
+        self.assertIsNone(index.closest(14.0, 14.0, 0.5))
+
+    def test_through_pad_coverage_ignores_inner_layers(self):
+        """通孔焊盘：内层没有独立闪光不算漏画，取外层最大值。"""
+        from signoff.models import THROUGH, Pad
+        from signoff.raster import _aggregate_pad_geometry
+
+        pad = Pad(net="GND", refdes="Q1", pin="2", x=0.0, y=0.0, w=4.0, h=5.0, side=THROUGH, plated=True)
+        details = [("top", 1.0, 0.0, 0.0), ("inner1", 0.0, 0.0, 0.0), ("inner2", 0.0, 0.0, 0.0), ("bottom", 0.9, 0.0, 0.0)]
+        cover, worst = _aggregate_pad_geometry(pad, details)
+        self.assertEqual(cover, 1.0)
+        self.assertEqual(worst[0], "top")
+
+        smd = Pad(net="VDD", refdes="C1", pin="1", x=0.0, y=0.0, w=1.0, h=0.5, side="top", plated=False)
+        cover2, _ = _aggregate_pad_geometry(smd, [("top", 0.4, 0.0, 0.0)])
+        self.assertEqual(cover2, 0.4)
+
+    def test_mega_short_is_gated_not_reported_as_blocker(self):
+        """单条短路牵连大量网络时判为建模失效（降级），不刷 blocker。"""
+        from signoff.check import _gate_artwork
+        from signoff.models import Finding, NetGraph
+
+        graph = NetGraph({})
+        for index in range(20):
+            graph.nets[f"NET{index}"] = [("U1", str(index)), ("U2", str(index))]
+        huge = Finding(
+            code="ARTWORK_SHORT",
+            severity="blocker",
+            message="artwork 上大量网络连成同一块铜",
+            net=" + ".join(f"NET{i}" for i in range(12)),
+        )
+        stats: dict = {}
+        gated = _gate_artwork([huge], graph, stats)
+        severities = {f.severity for f in gated}
+        self.assertIn("warn", severities)
+        self.assertNotIn("blocker", severities)
+        self.assertIn("ARTWORK_MODEL_LOW_CONFIDENCE", {f.code for f in gated})
+        self.assertEqual(stats.get("artwork_gate_reason"), "mega_short")
+
+        small = Finding(code="ARTWORK_SHORT", severity="blocker", message="两网络短路", net="A + B")
+        stats2: dict = {}
+        kept = _gate_artwork([small], graph, stats2)
+        self.assertEqual(kept[0].severity, "blocker")
 
 
 if __name__ == "__main__":

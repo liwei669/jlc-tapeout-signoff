@@ -112,6 +112,7 @@ def check_files(problems: list[str]) -> None:
         "tools/pre_submit_check.py",
         "docs/pre-submit-checklist.md",
         "docs/ci.md",
+        "docs/evidence/multilayer-boards.md",
         "docs/results.md",
         "signoff/batch.py",
         "signoff/bundle.py",

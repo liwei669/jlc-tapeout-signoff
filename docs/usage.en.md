@@ -121,7 +121,7 @@ judges each one, and writes `batch-summary.md` / `batch-summary.json` plus per-b
 | `CPL_POSITION_MISMATCH` | warn | Footprint-origin convention difference | Confirm manually; large packages differ by millimetres |
 | `S1_S2_TOPOLOGY_MISMATCH` | warn/error | Schematic and PCB endpoint connectivity differ | Compare by reference designator |
 | `IPC_COVERAGE_PARTIAL` | warn | IPC-356 does not cover every pin (plane nets often have no test point) | Only the intersection is reconciled; the rest relies on artwork |
-| `STACKUP_MULTILAYER_UNSUPPORTED` | warn | More than two copper layers: inner layers are not modelled | Verdict covers outer layers only |
+| `STACKUP_MULTILAYER_ASSUMPTION` | warn | More than two copper layers: inner layers are not modelled | Verdict covers outer layers only |
 
 ### 4.3 Locate a finding back in the EDA
 
@@ -188,7 +188,7 @@ Read access is limited to `--allowed-root`; write access to `--out-root`.
 signoff/            verdict logic (export, parsers, raster, topology, reports)
 signoff/js/         LCEDA extension scripts, one per artifact
 signoff_mcp.py      stdio MCP server
-test_signoff_*.py   135 offline unit tests
+test_signoff_*.py   138 offline unit tests
 tools/              repository self-audit (links, numbers, version, sanitisation)
 demo/               demo and recording-rehearsal scripts
 docs/               design, acceptance table, demo script, cue card, submission copy, evidence

@@ -2,6 +2,16 @@
 
 本项目按里程碑提交。每条都对应可复现命令，不写“优化了体验”这类无法验证的描述。
 
+## 未发布（下一版）
+
+### 多层板实测与性能
+
+- 4 层板实测：三块用户提供的样例工程完成导出与判定，结果与假设见 `docs/evidence/multilayer-boards.md`。
+- 内层铜已参与连通性建模（`inner1..inner6`）；多层板显式报 `STACKUP_MULTILAYER_ASSUMPTION`（通孔假设，盲埋孔未建模）。
+- 性能：焊盘闪光查询改为网格索引、铺铜点判定加包围盒缓存；215mm 级 4 层板 45s → 10s，CH224K 核心签核 194–245ms → 124–140ms，基准平均 124ms。
+- 通孔焊盘覆盖率取外层最大值，修复内层无闪光导致的误报漏画。
+- 门控新增「巨型短路」规则：单条短路牵连 ≥8 个网络时判为平面层建模失效，整体降级并说明原因。
+
 ## v0.2.0（2026-12-08）
 
 在 v0.1.0 的判定能力之上，补齐“证据能不能带得走”和“多人多板怎么用”。
@@ -19,7 +29,7 @@
 
 ### 判定安全性
 
-- 多层板显式声明：铜层数超过 2 层时额外报 `STACKUP_MULTILAYER_UNSUPPORTED`（warn），结论只覆盖外层，不再给出“看起来完整”的 PASS。
+- 多层板显式声明：铜层数超过 2 层时额外报 `STACKUP_MULTILAYER_ASSUMPTION`（warn），结论只覆盖外层，不再给出“看起来完整”的 PASS。
 - 导出可重复性：收尾按 PID 差集结束本次拉起的无窗口 `lceda-pro` 进程，避免残留进程占住单实例锁导致下一次导出超时；超时错误直接给残留进程数与关闭命令。
 
 ### 集成与演示
@@ -34,7 +44,7 @@
 - 评审期记录：`docs/results.md` 给复跑记录模板与回归判定口径。
 - 在线示例报告：GitHub Pages 发布注入桥连后的真实 FAIL 报告（生成脚本 `tools/build_pages.py`）（<https://liwei669.github.io/jlc-tapeout-signoff/>），评委无需安装即可查看结论、定位图与输入哈希。
 
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 135 个用例、`selftest` 与 `benchmark`；同一分支的新提交会取消旧任务（concurrency），开发期降噪与分支模型见 `docs/ci.md`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 138 个用例、`selftest` 与 `benchmark`；同一分支的新提交会取消旧任务（concurrency），开发期降噪与分支模型见 `docs/ci.md`。
 - 公开仓库历史已脱敏重建：不含本机路径、密钥与真实工程名。
 
 ## v0.1.0（2026-12-07）
@@ -73,7 +83,7 @@
 ### 已知限制（截至 v0.2.0）
 
 - 只判铜层连通性，不做阻抗、线宽、间距等规则检查。
-- 只建模顶层与底层铜；多层板会显式报 `STACKUP_MULTILAYER_UNSUPPORTED`，内层未校验；盲埋孔未建模。
+- 只建模顶层与底层铜；多层板会显式报 `STACKUP_MULTILAYER_ASSUMPTION`，内层未校验；盲埋孔未建模。
 - 旋转校验依赖 `components.json`，缺失时该组检查降级。
 - 0.05mm 栅格可能漏掉比栅格更细的颈缩。
 - 铺铜建模对异形铜不总是适用，命中门控时只给提示、不下结论。

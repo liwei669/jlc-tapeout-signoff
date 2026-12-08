@@ -20,7 +20,7 @@ CLI entry point: `python -m signoff`. Python package: `signoff`. MIT licensed.
 | --- | --- |
 | **The question it answers** | Does the board built from this fabrication package have the connectivity the design intends |
 | **Why not DRC / IPC-356** | Both live inside the EDA and are produced by the same exporter; this tool reconstructs physical copper connectivity from Gerber and drill data, so it can catch exporter mistakes independently |
-| **Numbers** | 36/36 defect mutants detected, 0 false positives on a clean board, 135 offline tests, 1.45–1.56 s for a full set of artifacts per board |
+| **Numbers** | 36/36 defect mutants detected, 0 false positives on a clean board, 138 offline tests, 1.45–1.56 s for a full set of artifacts per board |
 | **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
 | **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
 | **Interfaces** | Five CLI subcommands plus a stdio MCP server (Claude Desktop / Cursor / VS Code) |
@@ -158,7 +158,7 @@ Severity: `blocker` means the board demonstrably comes out wrong and the line mu
 | `BOM_COMPONENT_EXTRA` | warn | The BOM has a component but the PCB poses do not | S4 |
 | `STACKUP_COPPER_LAYER_MISMATCH` | warn | The stackup copper layer count disagrees with the Gerber copper layer count | S4+Gerber |
 | `STACKUP_THICKNESS_SUSPECT` | warn | Total stackup thickness falls outside 0.4 mm to 6.0 mm | S4 |
-| `STACKUP_MULTILAYER_UNSUPPORTED` | warn | More than two copper layers: inner-layer connectivity is not verified | S4 + S3 |
+| `STACKUP_MULTILAYER_ASSUMPTION` | warn | More than two copper layers: modelled as through-holes connecting all layers; blind/buried vias are not modelled | S4 + S3 |
 | `CPL_REFDES_MISSING` / `CPL_REFDES_EXTRA` | warn | Degraded mode when no component-pose source exists: compare reference designators only | S2+CPL |
 | `BOM_REFDES_MISSING` | error | Degraded mode: the BOM is missing a refdes | S2+BOM |
 | `BOM_REFDES_EXTRA` | warn | Degraded mode: the BOM has an extra refdes | S2+BOM |
@@ -194,8 +194,8 @@ Sample: CH224K sink module (public reference design), a real LCEDA Pro project f
 | Verdict | PASS |
 | error / blocker / warn | 0 / 0 / 0 |
 | Two-source consistency | 0 endpoint-topology differences between S1 and S2; 100% (51/51) IPC-356 coverage of S2, with 0 netlist reconciliation differences and 0 coordinate discrepancies |
-| Core sign-off time | 194–245 ms on repeat runs (226–245 ms recently; 289 ms including cold start); artwork reconstruction accounts for about 202–221 ms |
-| Full CLI time | 1.45–1.7 s (includes `board.png`, locator images and the one-page PDF sign-off sheet; the upper end is older hardware or a busy machine) |
+| Core sign-off time | 124–140 ms on repeat runs after indexing pad flashes and bounding-box prefiltering pour point tests (previously 194–245 ms) |
+| Full CLI time | 1.45–1.85 s (includes `board.png`, locator images and the one-page PDF sign-off sheet; depends on machine load) |
 
 The per-stage breakdown is written into `report.json` under `stats` (`artwork_ms`, `topology_s1_s2_ms`, `pad_positions_ms`, ...). Absolute timings depend on machine load; verdicts and recall do not change across runs.
 
@@ -269,6 +269,25 @@ Shifting the whole top copper layer by 0.20 mm simulates an exporter layer offse
 | Pin aliases | IPC-356 names two pads of U3 `U3.T1`/`U3.T2`, while `pads.json` names them `U3.B1A12`/`U3.A1B12` — the same physical pads | Aligned within 0.02 mm by coordinate; the alias mapping goes into a package-level warning instead of an error |
 | Side marker | Every S field of the 327 records in IPC-356 says `S2` (bottom), yet `pads.json` has `layer=1` (top) and the CPL also says `T` | The exporter S field is treated as unreliable; board side always comes from `pads.json` `layer`, with a package-level warning |
 
+### 5.8 Four-layer measurements
+
+Measured on user-provided LCEDA 4-layer sample projects (projects and packages are not committed; see [multilayer evidence](docs/evidence/multilayer-boards.md)):
+
+| Board | Scale (nets/pins/pads) | Verdict | Time | Key finding |
+| --- | --- | --- | --- | --- |
+| 4-layer coil test | export mostly empty | PASS_WITH_WARNINGS warn=1 | 1.9 s | the tool reports the empty scale instead of pretending to pass |
+| 4-layer H616 dev board | 180 / 731 / 797 | PASS_WITH_WARNINGS info=1 warn=6 | 9.8 s | one short touching 119 nets was gated as a plane-model failure |
+| 4-layer supercap welder | 13 / 46 / 154 | FAIL error=1 warn=172 | 10.1 s | one source-side topology difference; 46% artwork conflicts triggered the gate |
+
+Inner layers do participate: `stats.artwork.layers` on the H616 board is `{top: 492, inner1: 332, inner2: 237, bottom: 268}`.
+
+![H616 4-layer board](docs/assets/4l-h616-board.png)
+
+![Supercap 4-layer board](docs/assets/4l-supercap-board.png)
+
+Four fixes came out of this: grid index for pad flashes (45 s → 10 s), bounding-box cache for pour point tests,
+through-hole pad coverage taken as the outer-layer maximum, and mega-shorts (≥8 nets in one short) classified as model failure instead of a blocker.
+
 ## 6. Acceptance targets
 
 The full acceptance table, including criteria and where the evidence lives, is in [docs/acceptance.md](docs/acceptance.md) (Chinese).
@@ -280,7 +299,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
 | Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 36/36, recall 100%, 100% within each of the 11 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.30–1.39 s; core sign-off 194–245 ms | Met |
-| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 135 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
+| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 138 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real boards exported and judged: 1 PASS, 2 PASS_WITH_WARNINGS (1 with the artwork verdict gated) | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
@@ -295,7 +314,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 5. Pour and non-rectangular copper modelling is inapplicable on some boards (measured conflict ratio 1.26 on MP4573). When `ARTWORK_MODEL_LOW_CONFIDENCE` appears, artwork findings are advisory only and tape-out still needs a human follow-up; it must not be read as “passed”.
 6. IPC-356 is a test-point file and pins on plane nets frequently have no test point (the multi-layer control board covers only 76.9%). Below 100% coverage only the intersection is reconciled; opens on uncovered pins cannot be proven from the IPC side and rely on artwork.
 7. So far only three real projects have been tried: 1 PASS, 2 PASS_WITH_WARNINGS, and 1 of those had its artwork verdict gated. The sample is still small, so generalization is limited.
-8. Multilayer boards: only top and bottom copper are modelled, and blind vias, buried vias and back drilling are not modelled specifically. Boards with more than two copper layers explicitly raise `STACKUP_MULTILAYER_UNSUPPORTED` (warn): the verdict covers outer layers only, and inner layers need manual review.
+8. Multilayer boards use the assumption “through-holes connect all copper layers”: inner copper is modelled, but blind vias, buried vias and back drilling are not. Boards with more than two copper layers raise `STACKUP_MULTILAYER_ASSUMPTION` (warn); if the board actually has blind/buried vias, the cross-layer verdict needs manual review.
 9. Via test points are recognised by the `VIA` reference-designator prefix, which relies on exporter naming habits. A different naming scheme can cause them to be compared as ordinary pins.
 
 ## 8. CLI arguments and exit codes
@@ -465,7 +484,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | --- | --- |
 | Standalone public repository | The repository contains only the tape-out sign-off tool (`signoff/`, `signoff_mcp.py`, tests, docs, `demo/`), with no other product code |
 | Commit history | Committed in milestones: export pipeline, artwork reconstruction, topology comparison, defect-injection benchmark, docs and demo scripts; every step is reproducible with a command |
-| At least 3 runnable cases | 135 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
+| At least 3 runnable cases | 138 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
 | Real I/O | Three real LCEDA Pro projects exported and judged (results in section 5); the real CH224K fabrication package is bundled for offline reproduction |
 | Error handling | Missing fabrication file → `SIGNOFF_CRASH` (blocker) with exit code 2, report still written; missing project path → exit code 1, distinct from “board is bad” |
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |
