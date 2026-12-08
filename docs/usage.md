@@ -22,7 +22,7 @@ pip install -r requirements.txt
 python -m signoff --version
 ```
 
-最后一行应打印 `tapeout-signoff 0.5.0`。装依赖时如果卡在下载，换国内镜像：
+最后一行应打印 `tapeout-signoff 0.5.1`。装依赖时如果卡在下载，换国内镜像：
 `pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple`。
 
 ## 2. 先不打开 EDA：离线跑一遍（约 2 分钟）
@@ -243,7 +243,7 @@ python -m signoff check "out\signoff\<工程>-<时间>\package" --bundle
 signoff/            判定逻辑（导出、解析、栅格、拓扑、报告）
 signoff/js/         嘉立创EDA 扩展脚本，每个产物一个
 signoff_mcp.py      stdio MCP 服务
-test_signoff_*.py   168 个离线单元测试
+test_signoff_*.py   175 个离线单元测试
 tools/repo_audit.py 仓库一致性自检（文档链接/数字/版本/脱敏）
 demo/               演示与预演脚本
 docs/               设计实现、验收表、实测证据

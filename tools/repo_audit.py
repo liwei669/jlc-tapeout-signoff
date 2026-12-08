@@ -129,6 +129,7 @@ def check_files(problems: list[str]) -> None:
         "docs/evidence/more-boards.md",
         "docs/evidence/real-board-pour-cpl.md",
         "docs/evidence/mature-board-recall.md",
+        "docs/evidence/mature-board-round2.md",
         "docs/results.md",
         "docs/evaluation.md",
         "docs/verdict-standard.md",

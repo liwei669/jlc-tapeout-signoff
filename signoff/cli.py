@@ -49,6 +49,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
         cli=args.cli,
         copy_project=not args.no_copy,
         keep_work=args.keep_work,
+        board=getattr(args, "board", ""),
+        pcb=getattr(args, "pcb", ""),
     )
     print(json.dumps(result.as_dict(), ensure_ascii=False, indent=2))
     print(f"\n制造包：{result.package_dir}")
@@ -109,6 +111,8 @@ def cmd_check(args: argparse.Namespace) -> int:
             cli=args.cli,
             copy_project=not args.no_copy,
             keep_work=args.keep_work,
+            board=getattr(args, "board", ""),
+            pcb=getattr(args, "pcb", ""),
         )
         package = Path(collected.package_dir)
         run_dir = Path(collected.out_dir) / "report"
@@ -236,6 +240,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--out", default="out/signoff", help="输出根目录（默认 out/signoff）")
     c.add_argument("--cli", default=None, help="嘉立创EDA CLI 路径（默认自动查找）")
     c.add_argument("--no-copy", action="store_true", help="不复制工程副本，直接打开原工程（只读）")
+    c.add_argument("--board", default="", help="多 Board 工程：只导出指定 Board（按名称匹配）")
+    c.add_argument("--pcb", default="", help="多 PCB 工程：只导出指定 PCB（按名称匹配）")
     c.add_argument("--keep-work", action="store_true", default=True, help="保留 _work 临时目录（默认保留）")
     c.set_defaults(func=cmd_collect)
 
@@ -251,6 +257,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="artwork 栅格分辨率（mm，默认 0.05）；稠密板可用 0.025 复核短路/开路",
     )
+    k.add_argument("--board", default="", help="多 Board 工程：只导出指定 Board（按名称匹配）")
+    k.add_argument("--pcb", default="", help="多 PCB 工程：只导出指定 PCB（按名称匹配）")
     k.add_argument("--keep-work", action="store_true", default=True)
     k.add_argument("--limit", type=int, default=30, help="终端最多显示多少条问题")
     k.add_argument("--json", action="store_true", help="额外输出 JSON 明细")

@@ -203,3 +203,92 @@ class FixtureScopeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SymmetricRotationTest(unittest.TestCase):
+    """两脚对称件旋转 180° 电气等价：只能提示，不能判"会贴错方向"。"""
+
+    def _board(self, ref, footprint, pad_count):
+        from signoff.components import BoardComponent
+
+        table = ComponentTable()
+        table.components.append(
+            BoardComponent(
+                refdes=ref,
+                x=0.0,
+                y=0.0,
+                rotation=0.0,
+                footprint=footprint,
+                pads=tuple((ref, str(i + 1)) for i in range(pad_count)),
+            )
+        )
+        return table
+
+    def _placements(self, ref, rotation, side=TOP):
+        from signoff.models import Placement, PlacementTable
+
+        table = PlacementTable()
+        table.placements.append(
+            Placement(refdes=ref, x=0.0, y=0.0, rotation=rotation, side=side)
+        )
+        return table
+
+    def _run(self, ref, footprint, pad_count, place_rotation):
+        from signoff.check import _check_cpl_vs_board
+
+        return _check_cpl_vs_board(
+            self._placements(ref, place_rotation),
+            self._board(ref, footprint, pad_count),
+            None,
+        )
+
+    def test_resistor_180_is_info(self):
+        findings = self._run("R1", "R0603", 2, 180.0)
+        codes = {f.code for f in findings}
+        self.assertIn("CPL_ROTATION_SYMMETRIC", codes)
+        self.assertNotIn("CPL_ROTATION_MISMATCH", codes)
+
+    def test_capacitor_180_is_info(self):
+        findings = self._run("C12", "C0402", 2, 180.0)
+        self.assertIn("CPL_ROTATION_SYMMETRIC", {f.code for f in findings})
+
+    def test_ic_180_is_error(self):
+        findings = self._run("U1", "QFN32", 16, 180.0)
+        codes = {f.code for f in findings}
+        self.assertIn("CPL_ROTATION_MISMATCH", codes)
+        self.assertNotIn("CPL_ROTATION_SYMMETRIC", codes)
+
+    def test_led_180_is_error(self):
+        findings = self._run("LED2", "LED_0603", 2, 180.0)
+        self.assertIn("CPL_ROTATION_MISMATCH", {f.code for f in findings})
+
+    def test_resistor_90_is_error(self):
+        """90° 连两脚件也是错的（焊盘对不上）。"""
+        findings = self._run("R1", "R0603", 2, 90.0)
+        self.assertIn("CPL_ROTATION_MISMATCH", {f.code for f in findings})
+
+
+class MultiBoardScopeTest(unittest.TestCase):
+    """多 Board 工程的范围说明是 info，不该把结论拉成"有条件通过"。"""
+
+    def test_multi_board_partial_is_info(self):
+        from signoff.check import _multi_board_scope
+
+        class FakeData:
+            pcb_info = {
+                "boards": [{"name": "A"}, {"name": "B"}],
+                "pcbs": [{"name": "A_PCB"}, {"name": "B_PCB"}],
+                "current": {"name": "B_PCB", "board": "B"},
+            }
+
+        scope = _multi_board_scope(FakeData())
+        self.assertIsNotNone(scope)
+        self.assertEqual(scope["boards"], 2)
+
+    def test_scope_finding_severity(self):
+        import inspect
+
+        from signoff import check
+
+        source = inspect.getsource(check.run_check_data)
+        index = source.index("MULTI_BOARD_PARTIAL")
+        assert 'severity="info"' in source[index : index + 200]

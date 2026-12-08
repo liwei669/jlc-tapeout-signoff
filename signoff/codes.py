@@ -47,6 +47,12 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "纯铜图元模型里网络分成多块，但这些焊盘四周被同一块铺铜包围（直连/花焊盘），属铺铜未进模型的建模边界。",
         "hint": "在 EDA 里核对铺铜连通性与网络归属；若铺铜确实是同一块铜，则不是开路。"
     },
+    "CPL_ROTATION_SYMMETRIC": {
+        "category": "贴片（CPL）",
+        "severity": "info",
+        "meaning": "两脚对称件（电阻/电容/电感/无极性二极管）的贴片旋转角与器件位姿相差 180°；电气上等价，不影响贴装。",
+        "hint": "无需修改 CPL；若封装实际有极性（如钽电容、LED），按 CPL_ROTATION_MISMATCH 处理。"
+    },
     "CPL_POSE_ORIGIN_MISMATCH": {
         "category": "贴片（CPL）",
         "severity": "info",

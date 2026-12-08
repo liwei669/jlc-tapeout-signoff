@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jlc-tapeout-signoff"
-version = "0.5.0"
+version = "0.5.1"
 description = "嘉立创EDA 投板签核：把 Gerber/钻孔反推成物理铜连通性，与原理图网表、PCB 焊盘网表做三源同构比对"
 readme = "README.md"
 requires-python = ">=3.10"

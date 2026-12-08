@@ -63,7 +63,7 @@ installed. Only `signoff_collect` requires LCEDA Pro on the same machine.
 | --- | --- |
 | **The question it answers** | Does the board built from this fabrication package have the connectivity the design intends |
 | **Why not DRC / IPC-356** | Both live inside the EDA and are produced by the same exporter; this tool reconstructs physical copper connectivity from Gerber and drill data, so it can catch exporter mistakes independently |
-| **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 168 offline tests, 1.45–1.85 s for a full set of artifacts per board |
+| **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 175 offline tests, 1.45–1.85 s for a full set of artifacts per board |
 | **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
 | **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
 | **Interfaces** | Six CLI subcommands (collect / check / selftest / benchmark / batch / explain) plus a stdio MCP server with 5 tools (Claude Desktop / Cursor / VS Code) |
@@ -172,7 +172,7 @@ S4 CPL / BOM / stackup against PCB component poses
 Equivalence is decided on **component endpoints (topological equivalence); net names never participate**.
 
 - Each source is reduced to a set of endpoint groups, one per net. Two-terminal parts (resistors, capacitors, inductors) become a single edge with endpoints written as `C1.*`. On a real board the schematic symbol pins 1/2 and the footprint pads 1/2 are frequently mirrored, so comparing pin numbers literally produces dozens of spurious opens and shorts at once. Multi-pin parts (ICs, connectors) are still compared pin by pin.
-- Two sources are equivalent if and only if “any two endpoints are on the same net” agrees everywhere. Net names may differ completely — S1 may say `VDD`, S2 `+3V3`, IPC-356 `$1N1168` — as long as they enclose the same endpoints.
+- Two sources are equivalent if and only if “any two endpoints are on the same net” agrees everywhere. Net names may differ completely — S1 may say `VDD`, S2 `+3V3`, IPC-356 `$1N1175` — as long as they enclose the same endpoints.
 - Single-pin nets do not participate in equivalence. Empty names and `N/C`, `NC`, `no_connect` are treated as “no connection declared”.
 - A net that exists on only one side reports `S1_S2_NET_ONLY_IN_ONE_SOURCE` (warn), which is usually a reference-designator naming difference (schematic `IN` versus PCB `VIN`).
 - Via test points are sampling points, not pins, and never take part in netlist comparison.
@@ -297,12 +297,12 @@ The same pipeline was run on three real projects (all reading fabrication packag
 | --- | --- | --- | --- |
 | CH224K sink module (public reference design) | 13 nets, 51 pins, 53 pads, 14 components | PASS | 0 |
 | Buck converter board (MP4573 / MP20051) | 19 nets, 102 pins, 109 pads, 48 components | PASS_WITH_WARNINGS | warn 75, info 2 |
-| Multi-layer control board | 43 nets, 168 pins, 158 pads, 37 components | PASS_WITH_WARNINGS | warn 4, info 1 |
+| Multi-layer control board | 43 nets, 175 pins, 158 pads, 37 components | PASS_WITH_WARNINGS | warn 4, info 1 |
 
 To be explicit: all three boards export and receive a verdict, but only CH224K is clean. The other two are conditional passes:
 
 - MP4573: artwork conflicts with the design side on 24 nets (conflict ratio 1.26), which trips the confidence gate. All 13 `ARTWORK_SHORT` and 11 `ARTWORK_OPEN` findings are downgraded to warn and one `ARTWORK_MODEL_LOW_CONFIDENCE` is added; the rest are 30 `CPL_POSITION_MISMATCH`, 5 `S1_S2_PIN_EXTRA`, 5 `S1_S2_PIN_MISSING`, 5 `S1_S2_NET_ONLY_IN_ONE_SOURCE`, 4 `S1_S2_TOPOLOGY_MISMATCH`, 1 `ARTWORK_PAD_OFFSET` and 2 info. The pour style on this board defeats the connectivity model, and the tool says so instead of forcing a verdict.
-- Multi-layer control board: IPC-356 covers only 76.9% of the pins (113/168), which raises `IPC_COVERAGE_PARTIAL` (warn) and limits reconciliation to the intersection; there are 3 `CPL_POSITION_MISMATCH` findings (LCD1 off by 16.5 mm, U4 by 26.1 mm, U5 by 1.2 mm, all footprint-origin conventions) and 1 `ARTWORK_OPEN_SKIPPED` (info).
+- Multi-layer control board: IPC-356 covers only 76.9% of the pins (113/175), which raises `IPC_COVERAGE_PARTIAL` (warn) and limits reconciliation to the intersection; there are 3 `CPL_POSITION_MISMATCH` findings (LCD1 off by 16.5 mm, U4 by 26.1 mm, U5 by 1.2 mm, all footprint-origin conventions) and 1 `ARTWORK_OPEN_SKIPPED` (info).
 
 ### 5.5 Real output examples
 
@@ -375,7 +375,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
 | Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 40/40, recall 100%, 100% within each of the 15 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.45–1.85 s; core sign-off about 100–160 ms (varies with machine load) | Met |
-| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 168 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
+| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 175 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real 2-layer boards (1 PASS, 2 PASS_WITH_WARNINGS) plus ten multilayer sample boards (4/6/8 layers; 9 PASS_WITH_WARNINGS, 1 source-side difference) were exported and judged | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
@@ -564,7 +564,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | --- | --- |
 | Standalone public repository | The repository contains only the tape-out sign-off tool (`signoff/`, `signoff_mcp.py`, tests, docs, `demo/`), with no other product code |
 | Commit history | Committed in milestones: export pipeline, artwork reconstruction, topology comparison, defect-injection benchmark, docs and demo scripts; every step is reproducible with a command |
-| At least 3 runnable cases | 168 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
+| At least 3 runnable cases | 175 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
 | Real I/O | Three real LCEDA Pro projects exported and judged (results in section 5); the real CH224K fabrication package is bundled for offline reproduction |
 | Error handling | Missing fabrication file → `SIGNOFF_CRASH` (blocker) with exit code 2, report still written; missing project path → exit code 1, distinct from “board is bad” |
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |

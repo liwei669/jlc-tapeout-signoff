@@ -426,6 +426,9 @@ def _pick_pad_pairs(data: PackageData, layer: str, limit: int) -> list[tuple[Pad
 
 def build_mutants(data: PackageData) -> list[Mutant]:
     mutants: list[Mutant] = []
+    comp_by_refdes = {}
+    if data.components is not None:
+        comp_by_refdes = {c.refdes: c for c in data.components.components if c.refdes}
     for layer in (TOP, BOTTOM):
         if layer not in data.images:
             continue
@@ -453,8 +456,23 @@ def build_mutants(data: PackageData) -> list[Mutant]:
         if len(seen_refs) >= 4:
             break
 
-    for refdes in list(dict.fromkeys(p.refdes for p in data.cpl.placements))[:4]:
+    # 180° 变异体只挑"多位脚或带极性"的器件：两脚对称件 180° 电气等价，
+    # 拿它测会变成在测 CPL/位姿的 0-180 口径差，而不是缺陷。
+    all_refs = list(dict.fromkeys(p.refdes for p in data.cpl.placements))
+    asymmetric, symmetric = [], []
+    for refdes in all_refs:
+        comp = comp_by_refdes.get(refdes)
+        pads = getattr(comp, "pads", ()) if comp is not None else ()
+        footprint = (getattr(comp, "footprint", "") or "").upper() if comp is not None else ""
+        polar = any(token in footprint for token in ("LED", "DIODE", "POLAR", "TANT", "SOD", "SMA"))
+        if len(pads) != 2 or polar:
+            asymmetric.append(refdes)
+        else:
+            symmetric.append(refdes)
+    for refdes in (asymmetric or all_refs)[:4]:
         mutants.append(_rotate_cpl(data, refdes, 180.0))
+    # 90° 对任何器件都错（焊盘对不上），两脚件也照测
+    for refdes in (asymmetric + symmetric)[:4]:
         mutants.append(_rotate_cpl(data, refdes, 90.0))
     refs = list(dict.fromkeys(p.refdes for p in data.cpl.placements))
     for refdes in refs[:2]:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import fnmatch
 import math
+import re
 import time
 import traceback
 from dataclasses import dataclass, field, replace
@@ -974,6 +975,29 @@ def _cpl_position_finding(ref: str, comp, place, centroid: tuple[float, float] |
     return None
 
 
+# 两脚对称封装（电阻/电容/电感/无极性二极管）旋转 180° 在电气上等价。
+# CPL 与器件位姿的 0/180 约定在这类件上经常不一致，逐个报 error 会刷出成片假"贴反"。
+_SYMMETRIC_2PAD = re.compile(
+    r"(^|[^A-Z])(R|C|L|FB|BEAD)\d{0,4}([^A-Z]|$)|0402|0603|0805|1206|1210|2010|2512|SOD|SMA|SMB",
+    re.I,
+)
+
+
+def _is_symmetric_180(ref: str, comp, diff: float) -> bool:
+    """判断"相差 180° 也无所谓"的对称两脚件。"""
+    if abs(diff - 180.0) > 1.0:
+        return False
+    pads = getattr(comp, "pads", ()) or ()
+    if len(pads) != 2:
+        return False
+    footprint = (getattr(comp, "footprint", "") or "").upper()
+    # 明确带极性的封装不降级
+    if any(token in footprint for token in ("LED", "DIODE", "POLAR", "TANT", "ELEC", "CAP-POL")):
+        return False
+    digest = f"{ref} {footprint}"
+    return bool(_SYMMETRIC_2PAD.search(digest))
+
+
 def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None) -> list[Finding]:
     """贴片文件 vs PCB 器件位姿：位号/坐标/旋转/板面四项对账。
 
@@ -1007,11 +1031,17 @@ def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None) -> list[Finding]:
             findings.append(finding)
         diff = abs((place.rotation - comp.rotation + 180.0) % 360.0 - 180.0)
         if diff > 1.0:
+            symmetric = _is_symmetric_180(ref, comp, diff)
             findings.append(
                 Finding(
-                    code="CPL_ROTATION_MISMATCH",
-                    severity="error",
-                    message=f"{ref} 贴片旋转角 {place.rotation:.1f}° 与 PCB 位姿 {comp.rotation:.1f}° 相差 {diff:.1f}°，会贴错方向",
+                    code="CPL_ROTATION_SYMMETRIC" if symmetric else "CPL_ROTATION_MISMATCH",
+                    severity="info" if symmetric else "error",
+                    message=(
+                        f"{ref} 贴片旋转角 {place.rotation:.1f}° 与 PCB 位姿 {comp.rotation:.1f}° 相差 180.0°，"
+                        "两脚对称件旋转 180° 电气上等价（极性件需人工确认）"
+                        if symmetric
+                        else f"{ref} 贴片旋转角 {place.rotation:.1f}° 与 PCB 位姿 {comp.rotation:.1f}° 相差 {diff:.1f}°，会贴错方向"
+                    ),
                     refdes=ref,
                     x=place.x,
                     y=place.y,
@@ -1209,7 +1239,7 @@ def run_check_data(
         report.findings.append(
             Finding(
                 code="MULTI_BOARD_PARTIAL",
-                severity="warn",
+                severity="info",
                 message=(
                     f"工程含 {multi_scope['boards']} 个 Board / {multi_scope['pcbs']} 个 PCB，"
                     f"本包只含其中的 {multi_scope['chosen'] or '一个 PCB'}"

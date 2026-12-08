@@ -238,9 +238,12 @@ def invoke(cli: str, session: str, source: str, *, timeout_ms: int = 120_000, wo
     return payload.get("value")
 
 
-def _render_js(name: str, out_dir: Path) -> str:
+def _render_js(name: str, out_dir: Path, extra: dict[str, str] | None = None) -> str:
     template = (JS_DIR / name).read_text(encoding="utf-8")
-    return template.replace("__OUT__", str(out_dir).replace("\\", "/"))
+    rendered = template.replace("__OUT__", str(out_dir).replace("\\", "/"))
+    for key, value in (extra or {}).items():
+        rendered = rendered.replace(key, value)
+    return rendered
 
 
 def sha256_file(path: Path) -> str:
@@ -295,6 +298,8 @@ def collect(
     copy_project: bool = True,
     keep_work: bool = True,
     headless: bool = True,
+    board: str = "",
+    pcb: str = "",
 ) -> CollectResult:
     """导出一份制造包并把全部产物与哈希写入 manifest。"""
     project_arg = Path(project).resolve()
@@ -303,7 +308,10 @@ def collect(
     project_root, project_file = locate_project(project_arg)
     cli_path = find_cli(cli)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    out_dir = Path(out_root).resolve() / f"{_slug(project_root.name)}-{stamp}"
+    suffix = ""
+    if board or pcb:
+        suffix = "-" + _slug(pcb or board)
+    out_dir = Path(out_root).resolve() / f"{_slug(project_root.name)}{suffix}-{stamp}"
     package_dir = out_dir / "package"
     work_dir = out_dir / "_work"
     package_dir.mkdir(parents=True, exist_ok=True)
@@ -329,7 +337,23 @@ def collect(
 
         # 先切到 PCB 文档；后续所有 pcb_* 导出都依赖它
         t0 = time.time()
-        info = invoke(cli_path, session, _render_js("00_open_pcb.js", package_dir), work_dir=work_dir)
+        selector = {
+            "__WANT_BOARD__": (board or "").replace('"', ""),
+            "__WANT_PCB__": (pcb or "").replace('"', ""),
+        }
+        info = invoke(
+            cli_path,
+            session,
+            _render_js("00_open_pcb.js", package_dir, selector),
+            work_dir=work_dir,
+        )
+        if info.get("error") == "PCB_NOT_FOUND":
+            available = "、".join(item.get("name", "") for item in (info.get("available") or []))
+            raise CollectError(
+                f"没有找到指定的 PCB：{pcb or board}；可选：{available}",
+                step="open_pcb",
+                detail=json.dumps(info, ensure_ascii=False)[:1000],
+            )
         (package_dir / "pcb_info.json").write_text(
             json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8"
         )
