@@ -143,6 +143,12 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "叠层总厚度超出 0.4–6.0mm 的常见范围。",
         "hint": "核对叠层单位（mil/mm）与各层厚度设置。",
     },
+    "STACKUP_MULTILAYER_UNSUPPORTED": {
+        "category": "叠层与工艺",
+        "severity": "warn",
+        "meaning": "该板铜层数超过 2 层，本版只建模顶层与底层连通性，内层未校验。",
+        "hint": "结论只覆盖外层；内层短路/开路需人工复核，或改用支持多层的内网工具。",
+    },
     # 贴片坐标（CPL）
     "CPL_REFDES_EXTRA": {
         "category": "贴片（CPL）",

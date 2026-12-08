@@ -203,5 +203,51 @@ class PipelineTest(unittest.TestCase):
             bridge.undo()
 
 
+    def test_multilayer_board_is_declared_unsupported(self):
+        """多层板必须显式声明内层未校验，不能给出“看起来完整的 PASS”。"""
+        from signoff.check import _check_stackup
+
+        four_layer = {
+            "unit": "mil",
+            "totalThickness": 62.0,
+            "layers": [
+                {"kind": "copper", "layerName": "Top Layer"},
+                {"kind": "substrate", "layerName": "Dielectric1"},
+                {"kind": "copper", "layerName": "Inner1"},
+                {"kind": "substrate", "layerName": "Dielectric2"},
+                {"kind": "copper", "layerName": "Inner2"},
+                {"kind": "substrate", "layerName": "Dielectric3"},
+                {"kind": "copper", "layerName": "Bottom Layer"},
+            ],
+        }
+        findings = _check_stackup(four_layer, {"top": object(), "bottom": object(), "inner1": object(), "inner2": object()})
+        codes = {f.code for f in findings}
+        self.assertIn("STACKUP_MULTILAYER_UNSUPPORTED", codes)
+        layer_finding = next(f for f in findings if f.code == "STACKUP_MULTILAYER_UNSUPPORTED")
+        self.assertEqual(layer_finding.severity, "warn")
+        self.assertIn("内层", layer_finding.message)
+
+        two_layer = {
+            "unit": "mil",
+            "totalThickness": 62.0,
+            "layers": [
+                {"kind": "copper", "layerName": "Top Layer"},
+                {"kind": "substrate", "layerName": "Dielectric1"},
+                {"kind": "copper", "layerName": "Bottom Layer"},
+            ],
+        }
+        clean = _check_stackup(two_layer, {"top": object(), "bottom": object()})
+        self.assertNotIn("STACKUP_MULTILAYER_UNSUPPORTED", {f.code for f in clean})
+        self.assertEqual(clean, [])
+
+    def test_explain_codes_covers_multilayer_code(self):
+        from signoff_mcp import _explain_payload
+
+        payload = _explain_payload()
+        codes = payload.get("codes") or {}
+        self.assertIn("STACKUP_MULTILAYER_UNSUPPORTED", codes)
+        self.assertEqual(codes["STACKUP_MULTILAYER_UNSUPPORTED"]["severity"], "warn")
+
+
 if __name__ == "__main__":
     unittest.main()

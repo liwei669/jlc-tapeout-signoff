@@ -21,6 +21,7 @@
 - 三源同构：S1/S2 按引脚划分判等（改名不算差异），两极元件按边比较；S2/IPC-356 在覆盖 100% 时对账，不足 100% 只对交集负责并出 `IPC_COVERAGE_PARTIAL`。
 - 贴片真值：CPL 与 PCB 器件位姿、BOM 与板上器件三方核对；旋转错判 error，坐标口径差判 warn。
 - 置信度门控：artwork 与设计侧冲突 ≥3 个网络且占比 >5% 时整体降级为提示并出 `ARTWORK_MODEL_LOW_CONFIDENCE`，当轮不对 artwork 下结论。
+- 多层板声明：铜层数超过 2 层时额外报 `STACKUP_MULTILAYER_UNSUPPORTED`（warn），明确结论只覆盖外层。
 
 ### 证据与基准
 
@@ -42,7 +43,7 @@
 
 - 中文 README、英文 README、使用手册、设计实现、目标验收表、5 分钟演示分镜、录屏提词卡、基准明细。
 - 演示脚本：`demo/run_demo.ps1`（六步）、`prepare_recording.ps1`（录前预演）、`mutants_demo.py`、`abnormal_demo.py`、`mcp_client_demo.py`、`multivendor_demo.py`。
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 128 个用例、`selftest` 与 `benchmark`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 130 个用例、`selftest` 与 `benchmark`。
 
 ### 已知限制（v0.1.0）
 

@@ -112,6 +112,7 @@ crops: ...\report\crops
 | `S1_S2_TOPOLOGY_MISMATCH` | warn/error | 原理图与 PCB 端点连接不一致 | 按位号核对 |
 | `IPC_COVERAGE_PARTIAL` | warn | IPC-356 没覆盖全部引脚（平面网络常无测试点） | 只对交集负责，其余看 artwork |
 | `ARTWORK_MODEL_LOW_CONFIDENCE` | warn | 铺铜/异形铜让连通性模型不适用 | 当轮不下结论，需人工确认 |
+| `STACKUP_MULTILAYER_UNSUPPORTED` | warn | 铜层数超过 2 层，内层连通性未校验 | 结论只覆盖外层，内层人工复核 |
 
 完整代码表可以用 `python -m signoff check <目标> --json`，或在 MCP 里问 `signoff_explain_codes`。
 
@@ -184,7 +185,7 @@ python -m signoff check "out\signoff\<工程>-<时间>\package" --bundle
 signoff/            判定逻辑（导出、解析、栅格、拓扑、报告）
 signoff/js/         嘉立创EDA 扩展脚本，每个产物一个
 signoff_mcp.py      stdio MCP 服务
-test_signoff_*.py   128 个离线单元测试
+test_signoff_*.py   130 个离线单元测试
 demo/               演示与预演脚本
 docs/               设计实现、验收表、演示分镜、提词卡、提交文案、证据
 integrations/       Claude Desktop / Cursor / VS Code 的 MCP 配置

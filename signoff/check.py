@@ -295,6 +295,21 @@ def _check_stackup(stackup: dict, images: dict) -> list[Finding]:
                 actual=str(len(gerber_copper)),
             )
         )
+    # 本版只建模顶层与底层铜。多层板必须显式声明“内层未校验”，否则会给出一个
+    # 看起来完整的 PASS —— 那比报错更危险。
+    if len(copper) > 2:
+        findings.append(
+            Finding(
+                code="STACKUP_MULTILAYER_UNSUPPORTED",
+                severity="warn",
+                message=(
+                    f"该板 {len(copper)} 层铜：连通性只建模顶层与底层，内层铜的短路/开路未校验，"
+                    "请人工复核内层，或改用支持多层的内网工具"
+                ),
+                expected="2 层铜（本版支持范围）",
+                actual=f"{len(copper)} 层铜",
+            )
+        )
     total = stackup.get("totalThickness")
     unit = (stackup.get("unit") or "mil").lower()
     if isinstance(total, (int, float)) and total > 0:
