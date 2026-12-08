@@ -263,7 +263,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
 | Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 36/36, recall 100%, 100% within each of the 11 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.30–1.39 s; core sign-off 194–245 ms | Met |
-| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 130 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
+| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 133 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real boards exported and judged: 1 PASS, 2 PASS_WITH_WARNINGS (1 with the artwork verdict gated) | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
@@ -293,6 +293,7 @@ python -m signoff --help
 | `check` | Run sign-off against a fabrication package; given a project path it collects first | No, when the target is a package |
 | `selftest` | Offline run against the bundled real sample | No |
 | `benchmark` | Defect-injection benchmark reporting recall, false positives and timing | No |
+| `batch` | Batch sign-off: find every package under a directory, judge each and write a summary table | No |
 
 | Subcommand | Argument | Description |
 | --- | --- | --- |
@@ -310,6 +311,9 @@ python -m signoff --help
 | `--bundle` | Also build an offline evidence bundle zip: report artifacts + locator images + one-page PDF + original fabrication package + a SHA256 manifest |
 | `selftest` | `--out` | Report output directory; defaults to a directory next to the sample |
 | `benchmark` | `target` | Fabrication package directory; defaults to the bundled sample |
+| `batch` | `root` | Directory containing several packages (a single package also works) |
+| | `--out` | Output root for the summary and per-board reports, default `out/batch` |
+| | `--strict` | Strict mode: any warning makes the whole batch fail |
 | | `--out` | Output directory for `benchmark.json` and `benchmark.md` |
 | | `--kinds` | Run only the specified mutant kinds |
 
@@ -441,7 +445,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | --- | --- |
 | Standalone public repository | The repository contains only the tape-out sign-off tool (`signoff/`, `signoff_mcp.py`, tests, docs, `demo/`), with no other product code |
 | Commit history | Committed in milestones: export pipeline, artwork reconstruction, topology comparison, defect-injection benchmark, docs and demo scripts; every step is reproducible with a command |
-| At least 3 runnable cases | 130 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
+| At least 3 runnable cases | 133 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
 | Real I/O | Three real LCEDA Pro projects exported and judged (results in section 5); the real CH224K fabrication package is bundled for offline reproduction |
 | Error handling | Missing fabrication file → `SIGNOFF_CRASH` (blocker) with exit code 2, report still written; missing project path → exit code 1, distinct from “board is bad” |
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |

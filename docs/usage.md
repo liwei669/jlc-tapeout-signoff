@@ -77,6 +77,24 @@ pdf: ...\report\signoff.pdf
 crops: ...\report\crops
 ```
 
+### 3.4 一次签核多块板
+
+投板往往一次十几块板，用目录批量跑，逐块报告 + 一张汇总表：
+
+```powershell
+python -m signoff batch "out\signoff" --out out\batch
+```
+
+它会递归找出所有含 `gerber.zip` 与 `ipc356a.txt` 的目录（也可以直接给单个包），逐块完整签核，输出：
+
+| 产物 | 说明 |
+| --- | --- |
+| `batch-summary.md` | 汇总表：每块板的结论与 blocker/error/warn/info 计数，失败板列出前几条问题 |
+| `batch-summary.json` | 机器可读版本，便于接 CI 或看板 |
+| `<工程>/report.*` | 每块板自己的完整报告（json/md/html/board.png/signoff.pdf/crops） |
+
+退出码与单块一致：全部通过 0、有块失败 2；加 `--strict` 时任一块有 warn 也算失败。
+
 ## 4. 怎么读报告
 
 以注入了一条桥连（不该有的短路）的 CH224K 为例，`index.html` 打开后是这样——顶部是结论徽标与输入规模：
@@ -185,7 +203,7 @@ python -m signoff check "out\signoff\<工程>-<时间>\package" --bundle
 signoff/            判定逻辑（导出、解析、栅格、拓扑、报告）
 signoff/js/         嘉立创EDA 扩展脚本，每个产物一个
 signoff_mcp.py      stdio MCP 服务
-test_signoff_*.py   130 个离线单元测试
+test_signoff_*.py   133 个离线单元测试
 demo/               演示与预演脚本
 docs/               设计实现、验收表、演示分镜、提词卡、提交文案、证据
 integrations/       Claude Desktop / Cursor / VS Code 的 MCP 配置

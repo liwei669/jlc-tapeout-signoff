@@ -35,7 +35,8 @@
 
 ### 接口
 
-- CLI：`collect` / `check` / `selftest` / `benchmark`；退出码 0 / 2 / 3 / 1 分别对应通过、板子不合格、结论未知、工具自身出错；`check --strict` 把 warn 也算失败，供流水线做零告警门禁。
+- CLI：`collect` / `check` / `selftest` / `benchmark` / `batch`；退出码 0 / 2 / 3 / 1 分别对应通过、板子不合格、结论未知、工具自身出错；`check --strict` 把 warn 也算失败，供流水线做零告警门禁。
+- 批量签核：`batch <目录>` 递归发现制造包，逐块出完整报告，并写 `batch-summary.md/json` 汇总表（失败板列前几条问题）。
 - MCP：stdio 服务 `tapeout-signoff`，四个工具（`signoff_check_package`、`signoff_collect`、`signoff_benchmark`、`signoff_explain_codes`），读写边界限制在 `--allowed-root` 与 `--out-root` 内。
 - 多厂商接入：DeepSeek 与豆包（火山方舟）模型各自决定调用工具，记录见 `docs/evidence/`。
 
@@ -43,7 +44,7 @@
 
 - 中文 README、英文 README、使用手册、设计实现、目标验收表、5 分钟演示分镜、录屏提词卡、基准明细。
 - 演示脚本：`demo/run_demo.ps1`（六步）、`prepare_recording.ps1`（录前预演）、`mutants_demo.py`、`abnormal_demo.py`、`mcp_client_demo.py`、`multivendor_demo.py`。
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 130 个用例、`selftest` 与 `benchmark`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 133 个用例、`selftest` 与 `benchmark`。
 
 ### 已知限制（v0.1.0）
 

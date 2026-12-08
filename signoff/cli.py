@@ -20,6 +20,17 @@ def _is_package(path: Path) -> bool:
     return path.is_dir() and (path / "gerber.zip").exists() and (path / "ipc356a.txt").exists()
 
 
+def _exit_for(verdict: str, counts: dict, *, strict: bool = False) -> int:
+    """结论到退出码；strict 时把 warn 也当失败。"""
+    if verdict == "FAIL":
+        return EXIT_FAIL
+    if verdict == "UNKNOWN":
+        return EXIT_UNKNOWN
+    if strict and counts.get("warn", 0) > 0:
+        return EXIT_FAIL
+    return EXIT_PASS
+
+
 def _summary(report) -> str:
     counts = report.counts()
     parts = [f"{k}={v}" for k, v in sorted(counts.items())]
@@ -45,13 +56,31 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
 def _exit_code_for(report, *, strict: bool = False) -> int:
     """判定到退出码的映射；strict 时把 warn 也当失败，便于流水线做零告警门禁。"""
-    if report.verdict == "FAIL":
-        return EXIT_FAIL
-    if report.verdict == "UNKNOWN":
-        return EXIT_UNKNOWN
-    if strict and report.counts().get("warn", 0) > 0:
-        return EXIT_FAIL
-    return EXIT_PASS
+    return _exit_for(report.verdict, report.counts(), strict=strict)
+
+
+def cmd_batch(args: argparse.Namespace) -> int:
+    from .batch import run_batch
+
+    summary = run_batch(
+        args.root,
+        out_root=args.out or "out/batch",
+        with_artwork=not args.no_artwork,
+    )
+    print(f"根目录：{summary['root']}")
+    for item in summary["items"]:
+        counts = item.get("counts") or {}
+        detail = " ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "无问题"
+        print(f"  [{item['verdict']:18}] {item['name']:28} {detail}")
+        for finding in item.get("findings") or []:
+            loc = f"{finding['refdes']}.{finding['pin']}" if finding["refdes"] else "-"
+            print(f"      [{finding['severity']:7}] {finding['code']:28} {loc:14} {finding['message'][:80]}")
+    print(f"总体：{summary['verdict']}  制造包 {summary['packages']} 个")
+    print(f"summary: {summary['summary_json']}")
+    warn_count = (summary.get("counts") or {}).get("warn", 0)
+    if args.strict and warn_count:
+        print(f"严格模式：存在 {warn_count} 条 warn，按失败处理（退出码 2）")
+    return _exit_for(summary["verdict"], summary.get("counts") or {}, strict=args.strict)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -174,6 +203,13 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--out", default=None)
     b.add_argument("--kinds", nargs="*", default=None, help="只跑指定变异类型")
     b.set_defaults(func=cmd_benchmark)
+
+    t = sub.add_parser("batch", help="批量签核：递归找出目录下所有制造包，出汇总表")
+    t.add_argument("root", help="包含多个制造包的目录（也接受单个制造包）")
+    t.add_argument("--out", default="out/batch", help="汇总与各块报告的输出根目录（默认 out/batch）")
+    t.add_argument("--no-artwork", action="store_true", help="跳过 Gerber 反推连通性")
+    t.add_argument("--strict", action="store_true", help="严格模式：有 warn 也按失败返回退出码 2")
+    t.set_defaults(func=cmd_batch)
     return parser
 
 

@@ -249,5 +249,65 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(codes["STACKUP_MULTILAYER_UNSUPPORTED"]["severity"], "warn")
 
 
+    def test_batch_runs_all_packages_and_writes_summary(self):
+        """批量签核：一个目录里多块板各自出报告，汇总表给出总体结论。"""
+        import shutil
+
+        from signoff.batch import discover_packages, run_batch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "boards"
+            for name in ("board-a", "board-b"):
+                target = root / name / "package"
+                target.parent.mkdir(parents=True)
+                shutil.copytree(self.package, target)
+            found = discover_packages(root)
+            self.assertEqual(len(found), 2)
+
+            summary = run_batch(root, out_root=Path(tmp) / "batch-out")
+            self.assertEqual(summary["packages"], 2)
+            self.assertEqual(summary["verdict"], "PASS", summary)
+            self.assertTrue(all(item["verdict"] == "PASS" for item in summary["items"]))
+            self.assertTrue(Path(summary["summary_json"]).is_file())
+            self.assertTrue(Path(summary["summary_md"]).is_file())
+            markdown = Path(summary["summary_md"]).read_text(encoding="utf-8")
+            self.assertIn("批量签核汇总", markdown)
+            self.assertIn("board-a", markdown)
+            # 每块板的完整报告都要落盘
+            for item in summary["items"]:
+                self.assertTrue(Path(item["report_paths"]["json"]).is_file())
+                self.assertTrue(Path(item["report_paths"]["pdf"]).is_file())
+
+    def test_batch_flags_broken_package(self):
+        import shutil
+
+        from signoff.batch import run_batch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "boards"
+            good = root / "good" / "package"
+            bad = root / "bad" / "package"
+            good.parent.mkdir(parents=True)
+            shutil.copytree(self.package, good)
+            bad.parent.mkdir(parents=True)
+            shutil.copytree(self.package, bad)
+            (bad / "bom.csv").unlink()
+
+            summary = run_batch(root, out_root=Path(tmp) / "batch-out")
+            self.assertEqual(summary["verdict"], "FAIL")
+            by_name = {item["name"]: item for item in summary["items"]}
+            self.assertEqual(by_name["good"]["verdict"], "PASS")
+            self.assertEqual(by_name["bad"]["verdict"], "FAIL")
+            codes = [finding["code"] for finding in by_name["bad"]["findings"]]
+            self.assertIn("SIGNOFF_CRASH", codes)
+
+    def test_discover_packages_accepts_single_package_root(self):
+        from signoff.batch import discover_packages
+
+        found = discover_packages(Path(self.package))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].name, "ch224k")
+
+
 if __name__ == "__main__":
     unittest.main()
