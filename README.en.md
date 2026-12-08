@@ -153,6 +153,11 @@ If this is your first time, start with the [usage guide](docs/usage.en.md) (Engl
 
 ## 3. Three-source isomorphism
 
+![Layered architecture](docs/assets/architecture.png)
+
+Layout: inputs and parsing on the left, the three netlist sources in the middle, judgement and
+artifacts on the right. The judgement layer calls no external model; AI hosts call that same logic via MCP.
+
 ```text
 S1 schematic netlist ─┐
                       ├─ endpoint topology equivalence ─┐
@@ -173,6 +178,9 @@ Equivalence is decided on **component endpoints (topological equivalence); net n
 - Via test points are sampling points, not pins, and never take part in netlist comparison.
 
 How S3 is reconstructed:
+
+![Artwork reconstruction pipeline](docs/assets/artwork-pipeline.png)
+
 
 1. Each copper layer (top/bottom/innerN) is rasterized onto a 0.05 mm binary grid: Gerber flashes, draw commands and polygon fills become circles, thick lines and polygons respectively.
 2. Connected components are labelled per layer with row runs plus union-find (no SciPy dependency).

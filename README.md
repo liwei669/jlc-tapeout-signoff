@@ -153,6 +153,11 @@ png: ...\board.png
 
 ## 3. 三源同构
 
+![分层结构](docs/assets/architecture.png)
+
+上图是分层结构：左侧输入与解析、中间三源网表、右侧判据与产物。判定层不调用外部模型，
+AI 宿主通过 MCP 调的是同一套判定。
+
 ```text
 S1 原理图网表 ──┐
                 ├─ 端点拓扑等价 ─┐
@@ -173,6 +178,9 @@ S4 CPL / BOM / 叠层 与 PCB 器件位姿对账
 - 过孔测试点是采样点，不是引脚，不参与网络比对。
 
 S3 的物理反推：
+
+![artwork 反推流程](docs/assets/artwork-pipeline.png)
+
 
 1. 每层铜（top/bottom/innerN）按 0.05mm 栅格画成二值图，Gerber 的闪光、线段、多边形填充分别用圆、粗线、多边形落栅格。
 2. 逐层做连通域标记（行游程加并查集，不依赖 scipy）。
