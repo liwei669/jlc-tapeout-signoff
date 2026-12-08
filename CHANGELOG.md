@@ -34,7 +34,7 @@
 - 评审期记录：`docs/results.md` 给复跑记录模板与回归判定口径。
 - 在线示例报告：GitHub Pages 发布注入桥连后的真实 FAIL 报告（生成脚本 `tools/build_pages.py`）（<https://liwei669.github.io/jlc-tapeout-signoff/>），评委无需安装即可查看结论、定位图与输入哈希。
 
-- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 135 个用例、`selftest` 与 `benchmark`。
+- CI：GitHub Actions 在 Windows / Ubuntu × Python 3.10 / 3.13 上跑 135 个用例、`selftest` 与 `benchmark`；同一分支的新提交会取消旧任务（concurrency），开发期降噪与分支模型见 `docs/ci.md`。
 - 公开仓库历史已脱敏重建：不含本机路径、密钥与真实工程名。
 
 ## v0.1.0（2026-12-07）

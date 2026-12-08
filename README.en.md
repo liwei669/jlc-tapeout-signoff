@@ -471,7 +471,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |
 | Hashtags | `#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛` |
 
-Related documents: [pre-submit checklist](docs/pre-submit-checklist.md), [review-period rerun log](docs/results.md), [usage guide](docs/usage.en.md), [usage manual (Chinese)](docs/usage.md), [design and implementation](docs/tapeout-signoff.md), [acceptance table](docs/acceptance.md), [5-minute demo script](docs/demo-script.md), [recording cue card](docs/record-card.md), [submission copy](docs/submission.md), [benchmark details](docs/benchmark.md), [multi-vendor evidence](docs/evidence/README.md), [changelog](CHANGELOG.md) — the README and usage guide have English versions; the deep design docs are in Chinese.
+Related documents: [pre-submit checklist](docs/pre-submit-checklist.md), [CI notes](docs/ci.md), [review-period rerun log](docs/results.md), [usage guide](docs/usage.en.md), [usage manual (Chinese)](docs/usage.md), [design and implementation](docs/tapeout-signoff.md), [acceptance table](docs/acceptance.md), [5-minute demo script](docs/demo-script.md), [recording cue card](docs/record-card.md), [submission copy](docs/submission.md), [benchmark details](docs/benchmark.md), [multi-vendor evidence](docs/evidence/README.md), [changelog](CHANGELOG.md) — the README and usage guide have English versions; the deep design docs are in Chinese.
 
 ## 13. License
 
