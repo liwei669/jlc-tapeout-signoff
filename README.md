@@ -396,6 +396,36 @@ S3 的物理反推：
 多层板（含 6 层、8 层）实测与建模细节见证据文档；第二批 6 块真实板回归见 [more-boards](docs/evidence/more-boards.md)；外部真实板的铺铜/CPL 口径实测见 [real-board-pour-cpl](docs/evidence/real-board-pour-cpl.md)。这轮为多层板修的四个问题：闪光查询从线性扫描改成网格索引（45s → 10s）、铺铜点判定加包围盒缓存、
 通孔焊盘覆盖率取外层最大值（不再误报漏画）、单条短路牵连 ≥8 个网络时判为建模失效而不是 blocker。
 
+### 5.9 成熟开源板实测（7 个 Board，逐块导出）
+
+用两块在嘉立创开源广场公开发布、已实际制造使用的工程做外部验证，覆盖 **7 个 Board / 7 个 PCB**。
+上一版这 7 块板全部判 FAIL，逐条复核后发现主要是口径与一个多 Board 导出 bug；修复后与人工复核逐板一致：
+
+| Board | 修复前 | 修复后 | 人工复核 |
+| --- | --- | --- | --- |
+| 开源板 B · LCD 板（2 层） | FAIL（19 error） | **PASS** | 结构孔与不贴件按角色排除，可投 |
+| 开源板 B · 核心板（4 层） | FAIL（18 error） | **INDETERMINATE** | 源侧通过，物理层待人工确认 |
+| 开源板 A · v1.0 主板 | FAIL | **FAIL**（2 error） | 3.3V 与 5V 短接，不能投 |
+| 开源板 A · v1.0 语音 | FAIL | **FAIL**（1 error） | GND 分 3 块，LED 孤立 |
+| 开源板 A · v1.1 / v1.2 / v1.2.1 | FAIL | **FAIL**（各 1–4 error） | 电源网络与 GND 真不一致 |
+
+修复后每块板剩下的 error 都能对应到人工复核里的真实问题（例如 v1.2.1 的 GND 分成 7 块 = 主 GND + 5 个 LED 阴极 + D2.2），
+没有一条是口径误报。完整对比与根因见 [成熟开源板实测（第二轮）](docs/evidence/mature-board-round2.md)。
+
+多 Board 工程必须逐块导出，`collect` 已支持按名称选择：
+
+```bash
+# 列出工程里有哪些 Board/PCB（先跑一次，看 pcb_info.json 的 boards/pcbs）
+python -m signoff collect "<工程.eprj3>" --out out/signoff
+
+# 指定 PCB 逐块导出（输出目录会自动带板名）
+python -m signoff collect "<工程.eprj3>" --out out/signoff --pcb "v1.2.1PCB"
+python -m signoff collect "<工程.eprj3>" --out out/signoff --pcb "v1.2PCB"
+```
+
+> 关键修复：`components.json` 原先固定读「第一个 PCB」，多 Board 工程里会把 A 板的器件位姿
+> 拿去和 B 板的贴片文件对账，刷出成片假"漏料/多料/贴反"。现在读当前打开的 PCB。
+
 ## 6. 目标验收
 
 完整验收表（含判定标准与证据位置）见 [docs/acceptance.md](docs/acceptance.md)。
@@ -410,7 +440,7 @@ S3 的物理反推：
 | 全新克隆可复现 | 新克隆 + 新 venv + `pip install -r requirements.txt` 后，测试/自检/基准/签核/批量/证据包全部跑通 | 独立临时目录实测通过（89 文件、1.61 MB），记录见 `docs/evidence/fresh-clone-check.md` | 已达成 |
 | 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 175 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
-| 多板泛化 | 第二块真实板同样完成导出并给出判定，另有 4 层板实测 | 三块 2 层真实板 + 三块 4 层样例板均完成导出与判定；4 层结果与假设见 `docs/evidence/multilayer-boards.md` | 已达成 |
+| 多板泛化 | 第二块真实板同样完成导出并给出判定，另有 4 层板实测 | 三块 2 层真实板 + 十块多层样例板 + 两块成熟开源板（7 个 Board）均完成导出与判定；多 Board 逐块导出见 §5.9 | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
 | 演示视频 | 录屏展示真实 I/O、异常处理与局限性 | 真实 I/O、异常处理与局限性都可用 `demo/` 脚本离线复现；视频由作者另行录制（录制资料不随仓库提供） | 未达成 |
 
