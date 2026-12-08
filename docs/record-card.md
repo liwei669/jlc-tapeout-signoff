@@ -5,7 +5,7 @@
 ## 录前 60 秒检查
 
 1. 仓库根目录打开 PowerShell，激活环境：`.\.venv\Scripts\Activate.ps1`。
-2. `python -m signoff --version`，必须出现 `tapeout-signoff 0.3.0`。
+2. `python -m signoff --version`，必须出现 `tapeout-signoff 0.4.0`。
 3. `python -m signoff selftest`，必须出现 `PASS  无问题`。
 4. `python demo\mutants_demo.py`，必须出现 4 次 `结论：FAIL`：`blocker=1`、`error=53 warn=102`、`error=2`、`error=1`。
 5. 终端宽度 120 列以上（`$Host.UI.RawUI.WindowSize.Width` 应 ≥120），1920x1080 下字号保证 13px 等效可读。

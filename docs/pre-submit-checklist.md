@@ -10,7 +10,7 @@ python tools\pre_submit_check.py --online
 
 | 比赛要求 | 本仓库对应 | 证据位置 | 状态 |
 | --- | --- | --- | --- |
-| 独立公开仓库、持续提交 | 只含投板签核工具，按里程碑提交（v0.1.0 / v0.2.0 / v0.3.0 三个 Release） | https://github.com/liwei669/jlc-tapeout-signoff | 已就绪 |
+| 独立公开仓库、持续提交 | 只含投板签核工具，按里程碑提交（v0.1.0 / v0.2.0 / v0.3.0 / v0.4.0 四个 Release） | https://github.com/liwei669/jlc-tapeout-signoff | 已就绪 |
 | 中文 README 与目标验收表 | `README.md`（含 30 秒速览）+ `docs/acceptance.md` | 首屏、验收表 | 已就绪 |
 | 至少 3 个可运行测试用例 | 149 个离线用例 + `selftest` / `check` / `benchmark` 三条命令 | `test_signoff_*.py`、`docs/usage.md` | 已就绪 |
 | 真实 I/O | 三块真实工程导出并判定；内置 CH224K 真实制造包可离线复现 | `docs/acceptance.md`、`docs/benchmark.md` | 已就绪 |
@@ -39,7 +39,7 @@ python tools\pre_submit_check.py --online
 [PASS] 仓库公开
 [PASS] 仓库简介已填写
 [PASS] GitHub Topics ≥5  (当前 10 个)
-[PASS] 至少两个 Release  (v0.3.0、v0.2.0、v0.1.0)
+[PASS] 至少两个 Release  (v0.4.0、v0.3.0、v0.2.0、v0.1.0)
 [PASS] 最新 CI 通过  (d500010 success)
 [PASS] 在线示例可访问  (https://liwei669.github.io/jlc-tapeout-signoff/ -> HTTP 200)
 [PASS] 在线示例页含说明横幅

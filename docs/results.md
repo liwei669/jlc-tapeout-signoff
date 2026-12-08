@@ -20,7 +20,7 @@
 ## 待办模板（复制一行改日期即可）
 
 ```text
-| YYYY-MM-DD | v0.3.0 / <提交短哈希> | python -m signoff benchmark | 干净板 PASS 0 条；40/40 100% | <本机/CI、异常说明> |
+| YYYY-MM-DD | v0.4.0 / <提交短哈希> | python -m signoff benchmark | 干净板 PASS 0 条；40/40 100% | <本机/CI、异常说明> |
 ```
 
 ## 回归判定口径
