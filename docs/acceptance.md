@@ -11,7 +11,7 @@
 | 从制造文件反推物理连通性，检出开路与短路 | 桥连、钻孔偏移、漏孔等注入缺陷全部命中 | `short_bridge` 4/4、`drill_shift` 4/4、`drill_delete` 1/1、`pad_missing` 4/4；注入桥连后报告 `结论：FAIL   blocker=1`，单条 `[blocker] ARTWORK_SHORT U2.4 ... DM + DP` | 已达成 |
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 36 个真实变异体命中 36 个，召回 100%；11 种类型分类型召回均为 100%；干净板误报 0 条 | 已达成 |
 | 小面积单板检查小于 2 秒 | 单次 `check` 墙钟时间含 artwork 反推与全部产物；大面积板按面积线性增长并如实记耗时 | 2 层小面积板完整 CLI 1.45s 到 1.85s；4 层板实测 1.9s（小）、9.8s、10.1s（约 200mm 见方），见 `docs/evidence/multilayer-boards.md` | 已达成 |
-| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 143 个 unittest 全绿（`test_signoff_*.py`，含 MCP 服务 9 个，覆盖解析、拓扑比对、栅格、流程、基准）；另有冻结真实样本，`selftest` 与 `benchmark` 离线可复现 | 已达成 |
+| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 144 个 unittest 全绿（`test_signoff_*.py`，含 MCP 服务 9 个，覆盖解析、拓扑比对、栅格、流程、基准）；另有冻结真实样本，`selftest` 与 `benchmark` 离线可复现 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创 EDA 公开扩展 API，不依赖 PCB_Dfm 等私有化构建或云端服务 | 导出只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer.getStackup`、`sys_FileSystem`；`check`、`selftest`、`benchmark` 完全离线 | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出并给出判定，并至少验证一次多层板 | 三块 2 层真实板 + 6 块 4 层样例板 + 2 块 6 层 + 2 块 8 层（共 10 块样例板全部完成导出与判定）均完成导出与判定；4 层板的通孔假设与结论见 `docs/evidence/multilayer-boards.md` | 已达成 |
 | 多层板建模 | 内层铜参与连通性建模，盲埋孔假设显式声明 | H616 板 `stats.artwork.layers` 显示四层各自连通块；8 层板八层连通块 2249–3007；多层板统一报 `STACKUP_MULTILAYER_ASSUMPTION`（通孔假设） | 已达成 |
@@ -31,7 +31,7 @@
 | 第二、三块板的签核报告 | `out/signoff/降压电源板-…/report/`、`out/signoff/多层控制板-…/report/` | 同上；含 `stats.artwork_conflict_ratio`、`stats.ipc_coverage` 等门控依据 |
 | 缺陷注入基准 | `out/benchmark/benchmark.json`、`benchmark.md` | 36 个变异体的期望代码、命中代码、耗时、召回 |
 | 冻结真实样本 | `signoff/fixtures/ch224k/` | 仓库内可直接跑的制造包快照 |
-| 自动化测试 | `test_signoff_*.py` | 143 个用例 |
+| 自动化测试 | `test_signoff_*.py` | 144 个用例 |
 | 全新克隆复现 | `docs/evidence/fresh-clone-check.md` | 独立临时目录新克隆 + 新 venv，测试/自检/基准/签核/批量/证据包全部跑通（89 文件、1.61 MB） |
 | 多层板实测记录 | `docs/evidence/multilayer-boards.md` | 三块 4 层样例板的规模、结论、耗时与建模假设，含内层参与建模的证据 |
 | 在线示例报告 | https://liwei669.github.io/jlc-tapeout-signoff/ | 注入桥连后的真实 FAIL 报告（静态页面），评委无需安装即可查看结论、定位图与输入哈希 |

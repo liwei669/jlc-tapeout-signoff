@@ -41,7 +41,7 @@
 - CLI 新增 `explain` 子命令：离线查问题代码含义（单查 / 列全部 / `--json`）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据。
 - 评审期复跑记录 `docs/results.md`；在线示例报告（GitHub Pages，生成脚本 `tools/build_pages.py`）；提交前自检 `tools/pre_submit_check.py` 与清单 `docs/pre-submit-checklist.md`。
 - CI 增加 concurrency（同分支新提交取消旧任务）与 `docs/ci.md`（开发期降噪、分支模型）。
-- 用例 143 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
+- 用例 144 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
 
 ## v0.2.0（2026-12-08）
 

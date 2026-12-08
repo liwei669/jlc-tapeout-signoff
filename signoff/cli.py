@@ -88,7 +88,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     if _is_package(target):
         package = target
         run_dir = Path(args.out).resolve() if args.out else package.parent / "report"
-        result = check_with_guard(package, out_dir=run_dir, with_artwork=not args.no_artwork)
+        result = check_with_guard(
+            package, out_dir=run_dir, with_artwork=not args.no_artwork, resolution_mm=args.resolution
+        )
     else:
         collected = collect_mod.collect(
             target,
@@ -99,7 +101,9 @@ def cmd_check(args: argparse.Namespace) -> int:
         )
         package = Path(collected.package_dir)
         run_dir = Path(collected.out_dir) / "report"
-        result = check_with_guard(package, out_dir=run_dir, with_artwork=not args.no_artwork)
+        result = check_with_guard(
+            package, out_dir=run_dir, with_artwork=not args.no_artwork, resolution_mm=args.resolution
+        )
 
     report = result.report
     print(f"工程：{report.project}")
@@ -225,6 +229,12 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--cli", default=None, help="嘉立创EDA CLI 路径")
     k.add_argument("--no-copy", action="store_true", help="不复制工程副本")
     k.add_argument("--no-artwork", action="store_true", help="跳过 Gerber 反推连通性（只做源侧对账）")
+    k.add_argument(
+        "--resolution",
+        type=float,
+        default=None,
+        help="artwork 栅格分辨率（mm，默认 0.05）；稠密板可用 0.025 复核短路/开路",
+    )
     k.add_argument("--keep-work", action="store_true", default=True)
     k.add_argument("--limit", type=int, default=30, help="终端最多显示多少条问题")
     k.add_argument("--json", action="store_true", help="额外输出 JSON 明细")

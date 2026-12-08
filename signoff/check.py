@@ -757,6 +757,7 @@ def run_check_data(
     project: str = "",
     out_dir: Path | str | None = None,
     with_artwork: bool = True,
+    resolution_mm: float | None = None,
 ) -> CheckResult:
     report = Report(project=project or "package")
     stats: dict = {}
@@ -812,8 +813,14 @@ def run_check_data(
 
     # 物理真值
     if with_artwork and ipc:
-        conn = _timed(stats, "artwork", lambda: raster.build_connectivity(images, data.drills, data.sampling_pads()))
+        raster_config = raster.RasterConfig(resolution_mm=resolution_mm) if resolution_mm else None
+        conn = _timed(
+            stats,
+            "artwork",
+            lambda: raster.build_connectivity(images, data.drills, data.sampling_pads(), raster_config),
+        )
         stats["artwork"] = conn.stats
+        stats["resolution_mm"] = conn.stats.get("resolution_mm")
         if conn.stats.get("coarsened"):
             report.findings.append(
                 Finding(
@@ -892,7 +899,13 @@ def run_check_data(
     return CheckResult(package=None, report=report, artifacts=artifacts, inputs=data.inputs)
 
 
-def run_check(package: Path | str, *, out_dir: Path | str | None = None, with_artwork: bool = True) -> CheckResult:
+def run_check(
+    package: Path | str,
+    *,
+    out_dir: Path | str | None = None,
+    with_artwork: bool = True,
+    resolution_mm: float | None = None,
+) -> CheckResult:
     package = Path(package)
     data = load_package(package)
     result = run_check_data(
@@ -900,6 +913,7 @@ def run_check(package: Path | str, *, out_dir: Path | str | None = None, with_ar
         project=package.parent.name if package.name == "package" else package.name,
         out_dir=out_dir,
         with_artwork=with_artwork,
+        resolution_mm=resolution_mm,
     )
     result.package = package
     return result

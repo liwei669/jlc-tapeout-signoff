@@ -537,5 +537,21 @@ class PipelineTest(unittest.TestCase):
         self.assertNotIn("MULTI_BOARD_PARTIAL", {f.code for f in result_plain.report.findings})
 
 
+
+    def test_resolution_option_changes_grid(self):
+        """--resolution 透传到 artwork 栅格，报告里记录实际分辨率。"""
+        from signoff.check import run_check_data
+        from signoff.package import load_package
+
+        data = load_package(self.package)
+        result = run_check_data(data, resolution_mm=0.025)
+        stats = result.report.stats
+        self.assertEqual(stats["artwork"]["resolution_mm"], 0.025)
+        self.assertEqual(result.report.verdict, "PASS")
+
+        default = run_check_data(load_package(self.package))
+        self.assertEqual(default.report.stats["artwork"]["resolution_mm"], 0.05)
+
+
 if __name__ == "__main__":
     unittest.main()
