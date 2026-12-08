@@ -235,7 +235,7 @@ signoff_mcp.py      stdio MCP 服务
 test_signoff_*.py   152 个离线单元测试
 tools/repo_audit.py 仓库一致性自检（文档链接/数字/版本/脱敏）
 demo/               演示与预演脚本
-docs/               设计实现、验收表、演示分镜、提词卡、提交文案、证据
+docs/               设计实现、验收表、实测证据
 integrations/       Claude Desktop / Cursor / VS Code 的 MCP 配置
 ```
 
@@ -248,4 +248,4 @@ integrations/       Claude Desktop / Cursor / VS Code 的 MCP 配置
 - [ ] 能解释「IPC-356 只能证明导出器认为它对」这句话
 - [ ] （可选）宿主里能成功调用 `signoff_check_package`
 
-全部打勾，说明已经能独立使用这个工具了；需要演示时直接跑 `demo\run_demo.ps1 -Offline` 即可把全部镜头过一遍。
+全部打勾，说明已经能独立使用这个工具了；需要跑一遍全部示例时执行 `demo\run_demo.ps1 -Offline`。

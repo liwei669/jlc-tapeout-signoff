@@ -23,7 +23,8 @@ CLI entry point: `python -m signoff`. Python package: `signoff`. MIT licensed.
 | **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 152 offline tests, 1.45–1.85 s for a full set of artifacts per board |
 | **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
 | **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
-| **Interfaces** | Five CLI subcommands plus a stdio MCP server (Claude Desktop / Cursor / VS Code) |
+| **Interfaces** | Six CLI subcommands (collect / check / selftest / benchmark / batch / explain) plus a stdio MCP server with 5 tools (Claude Desktop / Cursor / VS Code) |
+| **Latest** | v0.4.1: pour-direct-connect detection (ARTWORK_POUR_CONNECTED) and a CPL pose-origin fix (CPL_POSE_ORIGIN_MISMATCH); an external real board moved from FAIL to PASS_WITH_WARNINGS — see [real-board-pour-cpl](docs/evidence/real-board-pour-cpl.md) |
 
 - **Read-only.** The project is copied before export and hashed with SHA256 before and after; the original project is never modified.
 - **Offline.** `check`, `selftest` and `benchmark` read only the fabrication package. No EDA instance and no network access are required.
@@ -65,17 +66,28 @@ python -m signoff check signoff/fixtures/ch224k
 python -m signoff benchmark
 ```
 
-Against a real project:
+A real project takes two steps — step 2 needs the package path printed by step 1, so the two cannot be merged into one command:
+
+**Step 1: export** (LCEDA Pro must be installed; the tool copies the project first, so the original is untouched)
 
 ```bash
-# Export: copy the project, then drive the LCEDA Pro CLI once per artifact (LCEDA Pro must be installed)
 python -m signoff collect "<path to project.eprj3>" --out out/signoff
+```
 
-# Sign off: run against the exported package directory
+It prints the package path, for example:
+
+```text
+制造包：out/signoff/<project>-<timestamp>/package
+清单：out/signoff/<project>-<timestamp>/manifest.json
+```
+
+**Step 2: sign off** (paste the `package` path printed above; the timestamp is generated per run)
+
+```bash
 python -m signoff check "out/signoff/<project>-<timestamp>/package"
 ```
 
-One-shot demo (includes the error-handling shots; `-Offline` skips the real export):
+One command runs every offline example (no EDA needed; includes error handling and exit codes):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File demo\run_demo.ps1 -Offline

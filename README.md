@@ -24,7 +24,8 @@
 | **数字** | 缺陷注入 40/40 召回、干净板 0 误报、152 个离线用例、单板完整产物 1.45–1.85s |
 | **一条命令** | `python -m signoff selftest`（离线，不需要 EDA，不需要联网） |
 | **产物** | 带坐标的 JSON/Markdown/HTML 报告、板面证据图、每条问题的 4 倍放大定位图、一页 A4 签核单 PDF、可归档的离线证据包 |
-| **接口** | CLI 五条子命令 + stdio MCP 服务（Claude Desktop / Cursor / VS Code 可直接接） |
+| **最近更新** | v0.4.1：铺铜直连识别（`ARTWORK_POUR_CONNECTED`）与 CPL 位姿口径修正（`CPL_POSE_ORIGIN_MISMATCH`），外部真实板实测从 `FAIL` 修正为 `PASS_WITH_WARNINGS`；记录见 [real-board-pour-cpl](docs/evidence/real-board-pour-cpl.md) |
+| **接口** | CLI 六条子命令（collect / check / selftest / benchmark / batch / explain）+ stdio MCP 服务 5 个工具（Claude Desktop / Cursor / VS Code 可直接接） |
 
 - **只读**：导出前复制工程副本，前后各做一次 SHA256 快照，原工程零改动。
 - **离线**：`check`、`selftest`、`benchmark` 只读制造包，不需要 EDA 在运行，也不需要联网。
@@ -66,17 +67,28 @@ python -m signoff check signoff/fixtures/ch224k
 python -m signoff benchmark
 ```
 
-对真实工程：
+对真实工程要分两步做——第 2 步要用第 1 步打印出来的制造包路径，所以不能合成一条命令：
+
+**第 1 步：导出**（本机需装嘉立创EDA专业版；工具会复制工程副本，原工程零改动）
 
 ```bash
-# 导出：复制工程副本，逐个调用嘉立创EDA CLI 导出（本机需装专业版）
 python -m signoff collect "<工程.eprj3 路径>" --out out/signoff
-
-# 签核：对导出的 package 目录执行
-python -m signoff check "out/signoff/<项目>-<时间>/package"
 ```
 
-一键演示（含异常处理镜头，`-Offline` 跳过真实导出）：
+跑完会打印两行，记下第一行：
+
+```text
+制造包：out/signoff/<项目>-<时间戳>/package
+清单：out/signoff/<项目>-<时间戳>/manifest.json
+```
+
+**第 2 步：签核**（把上一步打印的 `package` 路径原样填进去；目录名带时间戳，不能预写死）
+
+```bash
+python -m signoff check "out/signoff/<项目>-<时间戳>/package"
+```
+
+一键跑通全部离线示例（不需要 EDA，含异常处理与退出码演示）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File demo\run_demo.ps1 -Offline
@@ -302,7 +314,7 @@ S3 的物理反推：
 
 ![超级电容点焊机 4 层板面图](docs/assets/4l-supercap-board.png)
 
-多层板（含 6 层、8 层）实测与建模细节见证据文档；第二批 6 块真实板回归见 [more-boards](docs/evidence/more-boards.md)。这轮为多层板修的四个问题：闪光查询从线性扫描改成网格索引（45s → 10s）、铺铜点判定加包围盒缓存、
+多层板（含 6 层、8 层）实测与建模细节见证据文档；第二批 6 块真实板回归见 [more-boards](docs/evidence/more-boards.md)；外部真实板的铺铜/CPL 口径实测见 [real-board-pour-cpl](docs/evidence/real-board-pour-cpl.md)。这轮为多层板修的四个问题：闪光查询从线性扫描改成网格索引（45s → 10s）、铺铜点判定加包围盒缓存、
 通孔焊盘覆盖率取外层最大值（不再误报漏画）、单条短路牵连 ≥8 个网络时判为建模失效而不是 blocker。
 
 ## 6. 目标验收
