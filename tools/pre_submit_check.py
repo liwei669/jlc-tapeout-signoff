@@ -91,6 +91,30 @@ def check_local() -> None:
     record(audit.returncode == 0, "仓库一致性自检通过", audit.stdout.strip().splitlines()[-1] if audit.stdout.strip() else "")
 
 
+def _fetch_with_curl(url: str) -> dict | None:
+    """部分 Windows 网络里 urllib 的 TLS 栈会握手失败，退回系统 curl（走 schannel）。"""
+    import shutil
+
+    curl = shutil.which("curl") or shutil.which("curl.exe")
+    if not curl:
+        return None
+    try:
+        completed = subprocess.run(
+            [curl, "-sS", "--max-time", "30", "-H", "Accept: application/vnd.github+json", url],
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0 or not completed.stdout.strip():
+        return None
+    try:
+        return json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
 def fetch_json(url: str, attempts: int = 3) -> dict | None:
     last_error: Exception | None = None
     for index in range(attempts):
@@ -103,6 +127,10 @@ def fetch_json(url: str, attempts: int = 3) -> dict | None:
                 import time
 
                 time.sleep(2)
+    # urllib 失败时用系统 curl 再试一次（这台机器上 git/curl 的 schannel 能通、OpenSSL 栈不一定）
+    payload = _fetch_with_curl(url)
+    if payload is not None:
+        return payload
     if last_error:
         print(f"  (查询 {url} 失败：{last_error})")
     return None
