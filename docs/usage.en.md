@@ -190,7 +190,7 @@ Read access is limited to `--allowed-root`; write access to `--out-root`.
 signoff/            verdict logic (export, parsers, raster, topology, reports)
 signoff/js/         LCEDA extension scripts, one per artifact
 signoff_mcp.py      stdio MCP server
-test_signoff_*.py   148 offline unit tests
+test_signoff_*.py   149 offline unit tests
 tools/              repository self-audit (links, numbers, version, sanitisation)
 demo/               demo and recording-rehearsal scripts
 docs/               design, acceptance table, demo script, cue card, submission copy, evidence

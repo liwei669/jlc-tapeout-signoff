@@ -17,7 +17,7 @@
 | 干净板误报 | 1 块冻结真实样本 | **0 条** error/blocker/warn |
 | 2 层真实工程 | 3 块 | CH224K PASS；降压电源板 PASS_WITH_WARNINGS（warn 75、info 2，门控降级）；多层控制板 PASS_WITH_WARNINGS（warn 4、info 1） |
 | 4 层样例工程 | 6 块 | 5 块 PASS_WITH_WARNINGS、1 块 FAIL（源侧拓扑差异 1 条） |
-| 6 层样例工程 | 2 块 | 1 块 FAIL（源侧拓扑差异 2 条，需人工确认）、1 块 PASS_WITH_WARNINGS |
+| 6 层样例工程 | 2 块 | 均 PASS_WITH_WARNINGS（其中 1 块为多 Board 工程，按单 PCB 子集检查） |
 | 8 层样例工程 | 2 块 | 均 PASS_WITH_WARNINGS（含一个 4 Board 工程按单 PCB 子集检查） |
 
 ## 3. 性能

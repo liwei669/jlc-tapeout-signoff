@@ -23,6 +23,9 @@
   （样本板 0/110、H616 板 661/877、ZU15EG 板 4252/6442），用于判断平面层建模可信度；
   只做统计、不改判定。
 
+- 门控规则补齐：新增「一条短路牵连 3–7 个网络」与「孔跨网络采样比例 >30%」两条降级规则；
+  报告 stats 始终记录 `artwork_hole_conflict_ratio`，面板可直接看到。
+
 ## v0.3.0（2026-12-08）
 
 在 v0.2.0 之上，把「能不能上多层板」和「大工程跑得快不快」补实。
@@ -56,7 +59,7 @@
 - CLI 新增 `explain` 子命令：离线查问题代码含义（单查 / 列全部 / `--json`）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据。
 - 评审期复跑记录 `docs/results.md`；在线示例报告（GitHub Pages，生成脚本 `tools/build_pages.py`）；提交前自检 `tools/pre_submit_check.py` 与清单 `docs/pre-submit-checklist.md`。
 - CI 增加 concurrency（同分支新提交取消旧任务）与 `docs/ci.md`（开发期降噪、分支模型）。
-- 用例 148 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
+- 用例 149 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
 
 ## v0.2.0（2026-12-08）
 

@@ -470,6 +470,11 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
     conflicts = len([f for f in findings if f.code in ("ARTWORK_OPEN", "ARTWORK_SHORT") and f.severity in ("blocker", "error")])
     ratio = conflicts / nets if nets else 0.0
     stats["artwork_conflict_ratio"] = round(ratio, 4)
+    art_stats = stats.get("artwork") or {}
+    plated_holes = int(art_stats.get("plated_holes") or 0)
+    conflict_holes = int(art_stats.get("holes_conflict") or 0)
+    hole_ratio = (conflict_holes / plated_holes) if plated_holes else 0.0
+    stats["artwork_hole_conflict_ratio"] = round(hole_ratio, 4)
     # 单条短路把大量网络连成一块铜：真实缺陷几乎总是两三个网络，几十个网络连成一片
     # 更可能是平面层/铺铜隔离带没被建模出来（实测 4 层 H616 板：一条 ARTWORK_SHORT
     # 牵出 119 个网络）。这种情况必须降级，否则会误报一个足以拦停投板的 blocker。
@@ -503,6 +508,75 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
             )
         )
         return out
+    # 3 到 7 个网络的单条短路：真实桥接缺陷几乎都只涉及 2 个相邻网络，
+    # 一条短路牵出 3 个以上网络更可能是铺铜/平面层建模歧义
+    # （实测 4 层 H616 板：GND + VCC_DRAM + 一条信号被并成一块铜）。
+    multi_net_shorts = [
+        f
+        for f in findings
+        if f.code == "ARTWORK_SHORT"
+        and 3 <= len([part for part in (f.net or "").split("+") if part.strip()]) < mega_nets
+    ]
+    if multi_net_shorts:
+        stats["artwork_gated"] = True
+        stats["artwork_gate_reason"] = "multi_net_short"
+        worst = max(multi_net_shorts, key=lambda f: len((f.net or "").split("+")))
+        net_count = len([part for part in (worst.net or "").split("+") if part.strip()])
+        out = [
+            replace(f, severity="warn") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
+            for f in findings
+        ]
+        out.append(
+            Finding(
+                code="ARTWORK_MODEL_LOW_CONFIDENCE",
+                severity="warn",
+                message=(
+                    f"有一条 artwork 短路把 {net_count} 个网络连成同一块铜"
+                    "（真实桥接缺陷通常只涉及 2 个相邻网络），判为铺铜/平面层建模歧义；"
+                    "本次 artwork 结论全部降级为提示，需人工复核"
+                ),
+                expected="短路应只涉及相邻的少量网络",
+                actual=f"单条短路涉及 {net_count} 个网络",
+                evidence={"gate_reason": "multi_net_short", "nets": net_count, "codes": sorted(art_codes)},
+            )
+        )
+        return out
+
+    # 孔跨网络采样比例过高时，跨层连接模型本身不可信：
+    # 实测样本板 0/110、H616 板 661/877、ZU15EG 板 4252/6442；超过 30% 时，
+    # 即使只有一两条 artwork 缺陷，也不该直接当投板结论。
+    threatening = [
+        f
+        for f in findings
+        if f.code in ("ARTWORK_OPEN", "ARTWORK_SHORT") and f.severity in ("blocker", "error")
+    ]
+    if hole_ratio > 0.3 and threatening:
+        stats["artwork_gated"] = True
+        stats["artwork_gate_reason"] = "hole_conflict"
+        out = [
+            replace(f, severity="warn") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
+            for f in findings
+        ]
+        out.append(
+            Finding(
+                code="ARTWORK_MODEL_LOW_CONFIDENCE",
+                severity="warn",
+                message=(
+                    f"{conflict_holes}/{plated_holes} 个金属化孔在各层采样到的网络不一致"
+                    f"（{hole_ratio * 100:.0f}%），跨层连接模型不可信；本次 artwork 结论全部降级为提示，需人工复核"
+                ),
+                expected="孔在各层应采样到同一网络",
+                actual=f"{conflict_holes}/{plated_holes}",
+                evidence={
+                    "gate_reason": "hole_conflict",
+                    "conflict": conflict_holes,
+                    "plated": plated_holes,
+                    "codes": sorted(art_codes),
+                },
+            )
+        )
+        return out
+
     # 只报一两个网络不一致时更可能是真缺陷（注入的桥连/开路），不是模型失效；
     # 模型系统性失效会成片冲突，因此门控要求"至少 3 个网络"且比例超阈值。
     if conflicts < 3 or ratio <= limit:

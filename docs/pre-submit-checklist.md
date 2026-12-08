@@ -12,7 +12,7 @@ python tools\pre_submit_check.py --online
 | --- | --- | --- | --- |
 | 独立公开仓库、持续提交 | 只含投板签核工具，按里程碑提交（v0.1.0 / v0.2.0 / v0.3.0 三个 Release） | https://github.com/liwei669/jlc-tapeout-signoff | 已就绪 |
 | 中文 README 与目标验收表 | `README.md`（含 30 秒速览）+ `docs/acceptance.md` | 首屏、验收表 | 已就绪 |
-| 至少 3 个可运行测试用例 | 148 个离线用例 + `selftest` / `check` / `benchmark` 三条命令 | `test_signoff_*.py`、`docs/usage.md` | 已就绪 |
+| 至少 3 个可运行测试用例 | 149 个离线用例 + `selftest` / `check` / `benchmark` 三条命令 | `test_signoff_*.py`、`docs/usage.md` | 已就绪 |
 | 真实 I/O | 三块真实工程导出并判定；内置 CH224K 真实制造包可离线复现 | `docs/acceptance.md`、`docs/benchmark.md` | 已就绪 |
 | 异常处理 | 制造包缺文件 → `SIGNOFF_CRASH`（blocker）+ 退出码 2；路径错 → 1；导出超时给残留进程提示 | `demo/abnormal_demo.py`、`signoff/collect.py` | 已就绪 |
 | 局限性说明 | 2 层铜限制（多层板显式声明）、门控、IPC 覆盖率、栅格精度、样本数量 | README 第 7 节、`docs/tapeout-signoff.md` | 已就绪 |

@@ -32,6 +32,30 @@ class PipelineTest(unittest.TestCase):
         # 连通域数量应远小于引脚数：说明大面积铺铜被正确合并
         self.assertLess(stats["artwork"]["nodes"], 40)
 
+    def test_gate_multi_net_short_and_hole_conflict(self):
+        """门控两条新规则：3-7 网络单条短路、孔跨网络采样比例 >30%。"""
+        from signoff.check import _gate_artwork
+        from signoff.models import Finding, NetGraph
+
+        graph = NetGraph({f"NET{i}": frozenset({("U1", str(i)), ("U2", str(i))}) for i in range(20)})
+
+        three = Finding(code="ARTWORK_SHORT", severity="blocker", message="三网络短路", net="A + B + C")
+        stats: dict = {}
+        gated = _gate_artwork([three], graph, stats)
+        self.assertEqual(stats.get("artwork_gate_reason"), "multi_net_short")
+        self.assertEqual({f.severity for f in gated}, {"warn"})
+
+        two = Finding(code="ARTWORK_SHORT", severity="blocker", message="两网络短路", net="A + B")
+        noisy_stats = {"artwork": {"plated_holes": 100, "holes_conflict": 60}}
+        gated_noisy = _gate_artwork([two], graph, noisy_stats)
+        self.assertEqual(noisy_stats.get("artwork_gate_reason"), "hole_conflict")
+        self.assertEqual({f.severity for f in gated_noisy}, {"warn"})
+
+        clean_stats = {"artwork": {"plated_holes": 100, "holes_conflict": 5}}
+        kept = _gate_artwork([two], graph, clean_stats)
+        self.assertNotIn("artwork_gate_reason", clean_stats)
+        self.assertEqual(kept[0].severity, "blocker")
+
     def test_artwork_diagnostics_present(self):
         """artwork 统计要带诊断字段：铺铜区域数、最大铜岛占比、孔跨网络采样。"""
         from signoff.check import run_check_data
