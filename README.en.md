@@ -8,6 +8,17 @@ One command exports an LCEDA Pro project into a fabrication package, reconciles 
 
 CLI entry point: `python -m signoff`. Python package: `signoff`. MIT licensed.
 
+## Understand it in 30 seconds
+
+| | |
+| --- | --- |
+| **The question it answers** | Does the board built from this fabrication package have the connectivity the design intends |
+| **Why not DRC / IPC-356** | Both live inside the EDA and are produced by the same exporter; this tool reconstructs physical copper connectivity from Gerber and drill data, so it can catch exporter mistakes independently |
+| **Numbers** | 36/36 defect mutants detected, 0 false positives on a clean board, 133 offline tests, 1.45–1.56 s for a full set of artifacts per board |
+| **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
+| **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
+| **Interfaces** | Five CLI subcommands plus a stdio MCP server (Claude Desktop / Cursor / VS Code) |
+
 - **Read-only.** The project is copied before export and hashed with SHA256 before and after; the original project is never modified.
 - **Offline.** `check`, `selftest` and `benchmark` read only the fabrication package. No EDA instance and no network access are required.
 - **Falsifiable.** 36 defect-injection mutants, 36/36 detected, 0 false positives on a clean board.

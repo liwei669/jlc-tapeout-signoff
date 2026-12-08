@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import __version__
 from .models import SEVERITY_ORDER, Report
 
 SEVERITY_LABEL = {
@@ -199,7 +200,7 @@ def write_reports(
         report.generated_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     payload = {
         "tool": "tapeout-signoff",
-        "version": "0.1.0",
+        "version": __version__,
         "project": report.project,
         "verdict": report.verdict,
         "generated_at": report.generated_at,
