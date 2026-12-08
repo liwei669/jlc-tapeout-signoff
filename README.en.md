@@ -14,6 +14,49 @@ CLI entry point: `python -m signoff`. Python package: `signoff`. MIT licensed.
 
 **Live sample report** (nothing to install): https://liwei669.github.io/jlc-tapeout-signoff/ — the actual FAIL report produced after injecting a bridge into the bundled real fabrication package.
 
+## Let an AI install it, wire it up and run it for you
+
+Paste the whole block below into your AI agent (Claude Code / Cursor / Codex / DeepSeek or any host that can
+run a terminal or connect MCP). It will clone the repo, install the environment, register the MCP server,
+then sign off the package you point it at:
+
+```text
+Please install and wire up the LCEDA "Tapeout Sign-off" tool for me:
+1) clone https://github.com/liwei669/jlc-tapeout-signoff, create a .venv and install requirements.txt;
+2) run python -m signoff selftest and python -m signoff check signoff/fixtures/ch224k to verify the setup;
+3) register <repo>/signoff_mcp.py as a local stdio MCP server: command = the .venv python,
+   args = <repo>/signoff_mcp.py --allowed-root <my project directory> --out-root <repo>/out/mcp;
+4) call signoff_check_package on this package/project of mine: <path>;
+   report the verdict, coordinates and code meanings, ordered by risk (error/blocker first).
+```
+
+Replace `<my project directory>` and `<path>` with your real paths. No MCP host? Just ask the agent to run
+`python -m signoff check "<package dir>"` — same report, no MCP needed.
+
+One-command human setup (Windows uses `.venv\Scripts\python`, macOS/Linux uses `.venv/bin/python`):
+
+```bash
+git clone https://github.com/liwei669/jlc-tapeout-signoff && cd jlc-tapeout-signoff
+python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt
+.venv/Scripts/python -m signoff selftest
+```
+
+MCP config (works with Claude Desktop / Cursor / VS Code; use your real paths):
+
+```json
+{
+  "mcpServers": {
+    "tapeout-signoff": {
+      "command": "<repo>/.venv/Scripts/python.exe",
+      "args": ["<repo>/signoff_mcp.py", "--allowed-root", "<your project or package dir>", "--out-root", "<repo>/out/mcp"]
+    }
+  }
+}
+```
+
+Safety: files outside `--allowed-root` are never read; sign-off (`signoff_check_package`) does not need EDA
+installed. Only `signoff_collect` requires LCEDA Pro on the same machine.
+
 ## Understand it in 30 seconds
 
 | | |

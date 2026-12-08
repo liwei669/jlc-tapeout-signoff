@@ -15,6 +15,48 @@
 
 **在线示例报告**（不用装任何东西）：https://liwei669.github.io/jlc-tapeout-signoff/ —— 对内置真实制造包注入一条桥连后，工具实际给出的 FAIL 报告。
 
+## 让 AI 自己装好、接好、帮你跑
+
+把下面这段**整段**发给你的 AI（Claude Code / Cursor / Codex / DeepSeek 等能执行终端或接 MCP 的宿主），
+它会自己把仓库装到本机、注册 MCP 服务，再对你要检查的工程或制造包执行签核并汇报：
+
+```text
+请帮我安装并接入「嘉立创EDA 投板签核」工具 tapeout-signoff：
+1) 克隆 https://github.com/liwei669/jlc-tapeout-signoff 到本机，建 .venv 并安装 requirements.txt；
+2) 运行 python -m signoff selftest 和 python -m signoff check signoff/fixtures/ch224k 确认环境可用；
+3) 把仓库根目录的 signoff_mcp.py 注册为本机 MCP stdio 服务：command 用 .venv 里的 python，
+   args 依次是 <仓库路径>/signoff_mcp.py --allowed-root <我的工程目录> --out-root <仓库路径>/out/mcp；
+4) 然后用 signoff_check_package 检查我这个制造包/工程：<路径>；
+   把结论、每条问题的坐标与代码解释给我，error/blocker 按风险排序。
+```
+
+把 `<我的工程目录>`、`<路径>` 换成实际路径即可。没有 MCP 的宿主也没关系：让 AI 直接跑
+`python -m signoff check "<package 目录>"` 即可得到同样的报告。
+
+人类自己一条命令装好（Windows 用 `.venv\Scripts\python`，macOS/Linux 用 `.venv/bin/python`）：
+
+```bash
+git clone https://github.com/liwei669/jlc-tapeout-signoff && cd jlc-tapeout-signoff
+python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt
+.venv/Scripts/python -m signoff selftest
+```
+
+MCP 配置（Claude Desktop / Cursor / VS Code 通用，路径换成实际值）：
+
+```json
+{
+  "mcpServers": {
+    "tapeout-signoff": {
+      "command": "<仓库路径>/.venv/Scripts/python.exe",
+      "args": ["<仓库路径>/signoff_mcp.py", "--allowed-root", "<你的工程或制造包目录>", "--out-root", "<仓库路径>/out/mcp"]
+    }
+  }
+}
+```
+
+安全边界：`--allowed-root` 之外的文件不会被读取；只做签核（`signoff_check_package`）不需要装 EDA，
+`signoff_collect` 才需要本机安装嘉立创EDA专业版。
+
 ## 30 秒了解
 
 | | |
