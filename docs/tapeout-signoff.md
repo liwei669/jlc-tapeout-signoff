@@ -300,7 +300,7 @@ artwork 连通性重建依赖“铜的多边形语义”。铺铜隔离带、热
 | `signoff/defects.py` | 变异体定义与应用/还原 |
 | `signoff/benchmark.py` | 基准执行、召回与耗时统计 |
 | `signoff/report.py` | `report.json` / `report.md` / `index.html` |
-| `signoff/visual.py` | `board.png` 证据图（顶层红、底层蓝、双层紫，焊盘有铜绿圈、缺铜灰叉、问题红环）；`crops/` 每条 blocker/error 的 3mm 窗口、4 倍放大定位图（焊盘点按同网络/异网络着色，标位号与网络名） |
+| `signoff/visual.py` | `board.png` 证据图（顶层红、底层蓝、双层紫，焊盘有铜绿圈、缺铜灰叉、问题红环）；`crops/` 每条 blocker/error 的 3mm 窗口、4 倍放大定位图（铜按网络重着色：绿=同网络、品红=短路铜；焊盘点按同网络/异网络着色并标位号与网络名） |
 | `signoff/fixtures.py` | 内置样本定位（仓库样本、`SIGNOFF_PACKAGE`、最近一次导出） |
 | `signoff_mcp.py` | stdio MCP 服务（服务名 `tapeout-signoff`）：签核、导出、基准、代码释义四个工具；读只允许授权根，写只允许输出根 |
 

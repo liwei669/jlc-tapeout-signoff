@@ -8,7 +8,7 @@
 
 ### 报告与证据
 
-- 问题定位图：每条 blocker/error 生成 3mm 窗口、4 倍放大的裁图（`crops/`），画十字与红圈；焊盘点按同网络/异网络/未知着色，并标位号.引脚与网络名；`index.html` 内嵌展示、`report.json` 记 `finding_crops`。
+- 问题定位图：每条 blocker/error 生成 3mm 窗口、4 倍放大的裁图（`crops/`），画十字与红圈；铜按网络重着色（绿=同网络、品红=短路铜），焊盘点按同网络/异网络/未知着色，并标位号.引脚与网络名；`index.html` 内嵌展示、`report.json` 记 `finding_crops`。
 - 一页式签核单：`signoff.pdf`（A4）汇总结论、规模、板面图、问题清单、定位图与输入文件 SHA256，可直接打印归档；生成失败只记 warning，不影响 verdict。
 - 离线证据包：`check --bundle` 生成 `signoff-bundle-*.zip`，含报告产物、定位图、签核单、制造包原件与带 SHA256 的 `manifest.json`，收包方无需 EDA 即可评审，也可对 `package/` 原样重跑复核。
 

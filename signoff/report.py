@@ -152,7 +152,7 @@ def render_html(report: Report, *, crops: list[dict] | None = None) -> str:
                 )
             )
         crop_cards = (
-            "<h2>问题定位图（放大 {zoom} 倍；红=顶层铜 蓝=底层铜 紫=双层铜；焊盘点 绿=同网络 橙=异网络）</h2>"
+            "<h2>问题定位图（放大 {zoom} 倍；铜：绿=同网络 品红=短路铜 红/蓝=其它网络；焊盘点：绿=同网络 橙=异网络）</h2>"
             "<div class='crops'>{cards}</div>".format(zoom="4", cards="".join(cards))
         )
     return f"""<!doctype html>

@@ -173,6 +173,43 @@ def render_finding_crops(
         array[t_mask] = (214, 40, 40)
         array[b_mask] = (40, 79, 200)
         array[t_mask & b_mask] = (140, 60, 160)
+
+        # 按网络关系重着色铜：与问题同网络的铜画绿，短路桥接出来的那块铜画品红。
+        # 这样看图不用再对照坐标，一眼能看出"哪块铜是同网络的、哪块是短路后才连起来的"。
+        ref_tokens = {
+            token.strip()
+            for token in (finding.net or "").replace("+", ",").replace("/", ",").split(",")
+            if token.strip()
+        }
+        same_net_nodes: set[int] = set()
+        short_nodes: set[int] = set()
+        for node, label in conn.node_label.items():
+            name = (label or "").strip()
+            if not name:
+                continue
+            if name.startswith("SHORT(") and name.endswith(")"):
+                inner = {part.strip() for part in name[6:-1].split("+") if part.strip()}
+                if ref_tokens & inner:
+                    short_nodes.add(node)
+                continue
+            if ref_tokens and name in ref_tokens:
+                same_net_nodes.add(node)
+        if ref_tokens and (same_net_nodes or short_nodes):
+            for layer_name, mask_crop, same_color, short_color in (
+                ("top", t_mask, (30, 165, 70), (225, 30, 200)),
+                ("bottom", b_mask, (8, 125, 100), (225, 30, 200)),
+            ):
+                labels_full = conn.labels.get(layer_name)
+                if labels_full is None or labels_full.size == 0:
+                    continue
+                labels_crop = labels_full[y0:y1, x0:x1]
+                if same_net_nodes:
+                    same_mask = np.isin(labels_crop, list(same_net_nodes)) & mask_crop
+                    array[same_mask] = same_color
+                if short_nodes:
+                    short_mask = np.isin(labels_crop, list(short_nodes)) & mask_crop
+                    array[short_mask] = short_color
+
         img = Image.fromarray(array).resize((w_sub * zoom, h_sub * zoom), Image.NEAREST)
         draw = ImageDraw.Draw(img)
 
@@ -182,11 +219,6 @@ def render_finding_crops(
         near_font, _ = _font(12)
         net_font, _ = _font(11)
         pad_labels: list[tuple[float, float, str, str]] = []
-        ref_tokens = {
-            token.strip()
-            for token in (finding.net or "").replace("+", ",").replace("/", ",").split(",")
-            if token.strip()
-        }
         for pad in conn.pads.pads:
             px, py = tr.to_px(pad.x, pad.y)
             if not (x0 <= px < x1 and y0 <= py < y1):
@@ -238,16 +270,24 @@ def render_finding_crops(
         box2 = draw.textbbox((8, box[3] + 10), coord, font=font)
         draw.rectangle((4, box[3] + 8, box2[2] + 8, box2[3] + 6), fill=(255, 255, 255), outline=(180, 180, 180))
         draw.text((8, box[3] + 10), coord, fill=(60, 60, 60), font=font)
-        legend = "焊盘点 绿=同网络 橙=异网络 灰=网络未知" if ref_tokens else "焊盘点 灰=网络未知"
-        legend_box = draw.textbbox((0, 0), legend, font=near_font)
-        lx = img.width - (legend_box[2] - legend_box[0]) - 14
-        ly = img.height - 22
-        draw.rectangle(
-            (lx - 4, ly - 4, lx + (legend_box[2] - legend_box[0]) + 4, ly + 18),
-            fill=(255, 255, 255),
-            outline=(180, 180, 180),
-        )
-        draw.text((lx, ly), legend, fill=(60, 60, 60), font=near_font)
+        if ref_tokens and (same_net_nodes or short_nodes):
+            legend_lines = [
+                "铜 绿=同网络 品红=短路铜 红/蓝=其它网络",
+                "焊盘点 绿=同网络 橙=异网络 灰=网络未知",
+            ]
+        elif ref_tokens:
+            legend_lines = ["焊盘点 绿=同网络 橙=异网络 灰=网络未知"]
+        else:
+            legend_lines = ["焊盘点 灰=网络未知"]
+        widths = [draw.textbbox((0, 0), line, font=near_font)[2] for line in legend_lines]
+        line_h = 18
+        box_w = max(widths)
+        box_h = line_h * len(legend_lines)
+        lx = img.width - box_w - 14
+        ly = img.height - box_h - 10
+        draw.rectangle((lx - 4, ly - 4, lx + box_w + 4, ly + box_h + 2), fill=(255, 255, 255), outline=(180, 180, 180))
+        for offset, line in enumerate(legend_lines):
+            draw.text((lx, ly + offset * line_h), line, fill=(60, 60, 60), font=near_font)
         path = crops_dir / f"crop-{index:02d}.png"
         img.save(path)
         results.append(

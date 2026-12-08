@@ -244,7 +244,7 @@ Injecting the bridge `bridge_U3.A7__U3.A6` (two pads on different nets joined by
   [blocker] ARTWORK_SHORT              U2.4           @(5.35,3.00) artwork 上 2 个不同网络连成了同一块铜（短路）：DM + DP
 ```
 
-For this blocker the report generates a 4x zoom locator image (3 mm window centred on the finding; red = top copper, blue = bottom copper, purple = both layers; the crosshair and red ring mark the spot, and pad centres are coloured by net: green = same net as the finding, orange = different net, grey = unknown, with nearby pads labelled refdes.pin plus the net name) and embeds it in `index.html`:
+For this blocker the report generates a 4x zoom locator image (3 mm window centred on the finding; copper is recoloured by net: green = same net as the finding, magenta = copper that is only joined because of the short, red/blue = other nets on top/bottom; the crosshair and red ring mark the spot, and pad centres are coloured by net: green = same net, orange = different net, grey = unknown, with nearby pads labelled refdes.pin plus the net name) and embeds it in `index.html`:
 
 ![Locator image after injecting the bridge](docs/assets/crop-bridge-U2.4.png)
 
@@ -369,7 +369,7 @@ Report artifacts written by `check`:
 | `index.html` | Single-file report: verdict badge, scale, findings, locator images, input hash table |
 | `signoff.pdf` | One-page A4 sign-off sheet: verdict badge, scale, board image, findings, locator images and input SHA256, ready to print and file |
 | `board.png` | Board evidence image: top red, bottom blue, both purple; pads with copper green, without copper grey, findings red rings |
-| `crops/` | Zoomed locator image per blocker/error: 3 mm window centred on the finding, 4x the native grid, crosshair and red ring, pad centres coloured by same/different net and labelled with refdes.pin plus the net name; embedded in `index.html` |
+| `crops/` | Zoomed locator image per blocker/error: 3 mm window centred on the finding, 4x the native grid; copper recoloured by net (green = same net, magenta = shorted copper), pad centres coloured by same/different net and labelled with refdes.pin plus the net name; embedded in `index.html` |
 
 An `index.html` report (FAIL after injecting a bridge) looks like this — findings table followed by one locator image per finding:
 
