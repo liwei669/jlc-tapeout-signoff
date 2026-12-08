@@ -95,7 +95,7 @@ pdf: ...\signoff.pdf
 ```text
 结论：PASS_WITH_WARNINGS  info=1 warn=4
   [warn   ] CPL_POSITION_MISMATCH        LCD1.          @(85.85,27.46) LCD1 贴片坐标与 PCB 位姿相差 16.510mm（超出 1mm，需确认封装原点）
-  [warn   ] IPC_COVERAGE_PARTIAL         -              IPC-356 只覆盖 76.9% 的 PCB 引脚（113/147），拿它做整板对账会大量误报；本版只对交集做对账，坐标核对仍逐焊盘进行
+  [warn   ] IPC_COVERAGE_PARTIAL         -              IPC-356 只覆盖 76.9% 的 PCB 引脚（113/148），拿它做整板对账会大量误报；本版只对交集做对账，坐标核对仍逐焊盘进行
 ```
 
 插播的退出码（节选）：
@@ -150,6 +150,6 @@ pdf: ...\signoff.pdf
 ## 本卡数字的核对来源
 
 - `docs/benchmark.md`（2026-12-07 快照）：干净板 0 条、36/36、召回 100.0%。
-- `docs/acceptance.md`：三块板结论、147 个 unittest、耗时口径。
+- `docs/acceptance.md`：三块板结论、148 个 unittest、耗时口径。
 - `docs/demo-script.md`：8 个镜头的时间轴与旁白要点。
 - 本机复跑：`--version`、`selftest`、`check`（CH224K 与第三块板）、`benchmark`、`demo\mutants_demo.py`、`demo\abnormal_demo.py` 的终端原文。

@@ -38,7 +38,7 @@
 
 | 边界 | 表现 | 当前处理 |
 | --- | --- | --- |
-| 平面层/铺铜建模 | 多层真实板的 artwork 短路结论多数会被门控降级 | 报告明确写"本轮不对 artwork 下结论"，其余检查照常；根因排查见 `docs/evidence/multilayer-boards.md` §2.1 |
+| 平面层/铺铜建模 | 多层真实板的 artwork 短路结论多数会被门控降级（报告给出孔跨网络采样比例：H616 板 661/877、ZU15EG 板 4252/6442、样本板 0/110） | 报告明确写"本轮不对 artwork 下结论"，其余检查照常；根因排查见 `docs/evidence/multilayer-boards.md` §2.1 |
 | 2 网络短路的真伪 | 部分为栅格取整造成的假短路，部分为平面层几何问题 | 提供 `--resolution` 复核；0.01mm 局部复核结论见证据文档 |
 | 盲孔/埋孔 | 导出物拿不到孔的层跨度 | 按"通孔连通所有铜层"建模，并报 `STACKUP_MULTILAYER_ASSUMPTION` |
 | 多 Board 工程 | 一次只导出一个 PCB，原理图网表覆盖整个工程 | 报 `MULTI_BOARD_PARTIAL`，跳过项目级对账，结论只覆盖该 PCB |

@@ -888,6 +888,45 @@ def build_connectivity(
         result.warnings.append(
             f"板面积过大：栅格分辨率由 {cfg.resolution_mm:g}mm 放粗到 {tr.res:g}mm 以控制内存与耗时"
         )
+
+    # ---- 诊断统计（不改判定）----
+    # 1) 铺铜/平面层区域数量：G36 区域越多说明平面层表达越复杂
+    region_counts = {name: len([r for r in copper[name].regions if r.dark]) for name in order}
+    # 2) 每层最大铜岛占整层铜的比例：铺铜层通常很高，纯走线层很低
+    largest_share: dict[str, float] = {}
+    for name in order:
+        labels = rasters[name].labels
+        total = int(labels.sum() > 0) and int((labels > 0).sum())
+        if not total:
+            continue
+        counts = np.bincount(labels.ravel())
+        if len(counts) <= 1:
+            continue
+        largest_share[name] = round(float(counts[1:].max()) / total, 3)
+    # 3) 孔跨网络采样：按"焊盘中心采样到的连通块属于哪些网络"建映射，再看孔的各层标签
+    label_nets: dict[tuple[str, int], set[str]] = {}
+    for pad in pads.pads:
+        if not pad.net or _is_unknown_net(pad.net):
+            continue
+        for name in _pad_layers(pad, order):
+            lbl = _sample_label(rasters[name].labels, tr, pad.x, pad.y, 0.0)
+            if lbl > 0:
+                label_nets.setdefault((name, lbl), set()).add(pad.net)
+    holes_total = 0
+    holes_conflict = 0
+    for drill in drills:
+        for hole in drill.holes:
+            if not hole.plated:
+                continue
+            holes_total += 1
+            nets: set[str] = set()
+            for name in order:
+                lbl = _sample_label(rasters[name].labels, tr, hole.x, hole.y, tr.res)
+                if lbl > 0:
+                    nets |= label_nets.get((name, lbl), set())
+            if len(nets) > 1:
+                holes_conflict += 1
+
     result.stats = {
         "resolution_mm": round(tr.res, 4),
         "coarsened": coarsened,
@@ -897,6 +936,10 @@ def build_connectivity(
         "pads_with_copper": len(result.pad_node),
         "nodes": len(result.node_pads),
         "holes": sum(len(d.holes) for d in drills),
+        "plated_holes": holes_total,
+        "holes_conflict": holes_conflict,
+        "regions": region_counts,
+        "largest_island_share": largest_share,
     }
     return result
 

@@ -166,6 +166,19 @@ def render_html(report: Report, *, crops: list[dict] | None = None) -> str:
             model_bits.append("各层铜连通块：" + "、".join(f"{k}={v}" for k, v in layers.items()))
         if art.get("coarsened"):
             model_bits.append("板面积过大，栅格分辨率已自动放粗，细颈判定能力下降")
+        regions = art.get("regions") or {}
+        if regions:
+            model_bits.append("G36 铺铜区域数：" + "、".join(f"{k}={v}" for k, v in regions.items()))
+        share = art.get("largest_island_share") or {}
+        if share:
+            model_bits.append("单层最大铜岛占该层铜比例：" + "、".join(f"{k}={v:.0%}" for k, v in share.items()))
+        plated = art.get("plated_holes")
+        conflict = art.get("holes_conflict")
+        if plated:
+            model_bits.append(
+                f"孔跨网络采样：{conflict}/{plated}"
+                "（该比例高说明平面层/铺铜建模可信度低，artwork 结论需人工复核）"
+            )
     gate = stats.get("artwork_gate_reason")
     if gate:
         model_bits.append(f"本轮 artwork 结论已被降级（原因：{gate}），需人工复核铺铜")

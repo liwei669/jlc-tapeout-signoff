@@ -32,6 +32,20 @@ class PipelineTest(unittest.TestCase):
         # 连通域数量应远小于引脚数：说明大面积铺铜被正确合并
         self.assertLess(stats["artwork"]["nodes"], 40)
 
+    def test_artwork_diagnostics_present(self):
+        """artwork 统计要带诊断字段：铺铜区域数、最大铜岛占比、孔跨网络采样。"""
+        from signoff.check import run_check_data
+        from signoff.package import load_package
+
+        data = load_package(self.package)
+        result = run_check_data(data)
+        art = result.report.stats["artwork"]
+        for key in ("plated_holes", "holes_conflict", "regions", "largest_island_share"):
+            self.assertIn(key, art)
+        self.assertEqual(art["holes_conflict"], 0, "干净样本不应有跨网络采样孔")
+        self.assertGreater(art["plated_holes"], 0)
+        self.assertIn("top", art["regions"])
+
     def test_mutants_cover_all_scenarios(self):
         """缺陷注入基准至少 40 个变异体、15 类场景，名字唯一且都能 apply/undo。"""
         from signoff.defects import build_mutants

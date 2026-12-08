@@ -153,7 +153,9 @@ python -m signoff check out\signoff\<工程>-<时间>\package --resolution 0.025
 
 - `STACKUP_MULTILAYER_ASSUMPTION`（warn）表示按"通孔连通所有铜层"建模，盲孔/埋孔未建模；
 - `MULTI_BOARD_PARTIAL`（warn）表示工程含多个 Board，本包只覆盖其中一个 PCB；
-- `ARTWORK_MODEL_LOW_CONFIDENCE`（warn）表示本轮 artwork 结论被门控降级，需人工复核铺铜。
+- `ARTWORK_MODEL_LOW_CONFIDENCE`（warn）表示本轮 artwork 结论被门控降级，需人工复核铺铜；
+- 报告「模型与置信度」面板会给出 **孔跨网络采样比例**（如 661/877）：比例高说明平面层/铺铜
+  建模可信度低，这时 artwork 结论要人工复核，其余检查（源侧网表、IPC 覆盖、坐标、CPL/BOM）仍然可信。
 
 ### 4.3 按坐标回到 EDA 里定位
 
@@ -230,7 +232,7 @@ python -m signoff check "out\signoff\<工程>-<时间>\package" --bundle
 signoff/            判定逻辑（导出、解析、栅格、拓扑、报告）
 signoff/js/         嘉立创EDA 扩展脚本，每个产物一个
 signoff_mcp.py      stdio MCP 服务
-test_signoff_*.py   147 个离线单元测试
+test_signoff_*.py   148 个离线单元测试
 tools/repo_audit.py 仓库一致性自检（文档链接/数字/版本/脱敏）
 demo/               演示与预演脚本
 docs/               设计实现、验收表、演示分镜、提词卡、提交文案、证据
