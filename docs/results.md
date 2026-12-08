@@ -15,6 +15,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-08 | v0.2.0 / `d500010` | `python tools/pre_submit_check.py --online` | 20 项全通过 | 提交前自检；工作区干净、CI 绿、在线示例 200 |
 | 2026-12-08 | v0.2.0 / 全新克隆 | `python -m unittest discover -p "test_signoff*.py"`；`python -m signoff selftest`；`python -m signoff benchmark` | 135 用例 OK；selftest PASS；36/36 召回 100% | 新克隆 + 新 venv，详见 `docs/evidence/fresh-clone-check.md`（那时是 133 用例，之后新增 explain 相关用例） |
+| 2026-12-08 | v0.4.0 / `50a9292` 全新克隆 | `git clone` + 新 venv + `unittest` / `repo_audit` / `selftest` / `benchmark` | 149 用例 OK；自检通过；selftest PASS；40/40 召回 | Python 3.15.0，详见 `docs/evidence/fresh-clone-check.md` |
 | 2026-12-08 | 未发布 / 多层优化 | `python -m signoff check <4 层板 package>`（H616、超级电容点焊机） | PASS_WITH_WARNINGS warn=6 info=1；FAIL error=1 warn=172 | 内层参与建模，巨型短路按建模失效降级；耗时 9.8s / 10.1s，详见 `docs/evidence/multilayer-boards.md` |
 
 ## 待办模板（复制一行改日期即可）
