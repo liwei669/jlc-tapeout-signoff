@@ -22,7 +22,7 @@
 | 0:25 – 1:35 | 粘贴 `collect` 命令回车，切到 EDA 窗口让它自己跑，再切回终端 | 一条命令完成导出：先复制工程副本，再用官方扩展 API 逐个导出，每个产物一次调用，失败只重试这一步；全程不写原工程，前后各做一次哈希快照。 | `{"step": "open", "ms": ...}`、`{"step": "gerber", "ms": 3386, "size": 174703}` 等步骤行；结尾 `warnings: []`、`original_unchanged: True`、`制造包：...\package`、`清单：...\manifest.json` |
 | 1:35 – 2:25 | 粘贴 `check` 命令；打开 `report.md`、`board.png` 与一页签核单 `signoff.pdf` | 好板必须干净。三方网表按“器件端点拓扑”判等：两极元件不看脚号，名字不同也不算差异；这时 verdict 是 PASS，0 error、0 warning。证据图里绿圈是“焊盘上有铜”，红环标问题，这张图是给硬件工程师看的。 | `工程：...` `结论：PASS  无问题` `json/md/html/png` 四个产物路径 |
 | 2:25 – 3:30 | 粘贴 `python demo\mutants_demo.py`，终端滚过 4 个变异体 | 现在把四类典型制造缺陷注进内存里的图元：桥连、整层偏 0.2mm、漏一个焊盘闪光、CPL 转 180 度。不改工程、不改制造包，每个变异体跑完立刻还原，命中判定是“出现该类型允许的代码”，不是“随便报一条”。 | 桥连：`结论：FAIL   blocker=1` + 一条 `[blocker] ARTWORK_SHORT U2.4 @(5.35,3.00) ... DM + DP`；层偏：`结论：FAIL   error=53 warn=102` + `[error] ARTWORK_PAD_POSITION C1.2 @(8.35,4.78) ... 0.201mm`；漏焊盘：`结论：FAIL   error=2`（`ARTWORK_PAD_INCOMPLETE` + `ARTWORK_PAD_POSITION 1.401mm`）；CPL 转错：`结论：FAIL   error=1`（`CPL_ROTATION_MISMATCH 180.0°`） |
-| 3:30 – 4:05 | 粘贴 `benchmark` 命令 | 单个例子不算证据，所以有缺陷注入基准：36 个单点变异体，覆盖层偏、孔偏、漏孔、桥连、漏焊盘、CPL 转错、翻面、坐标偏、BOM 漏料、CPL 漏件、原理图漏脚。命中定义是“出现该类型允许的代码”，不是“随便报一条”。 | `干净板：PASS  问题 0 条  error/blocker 0 条  205 ms`、`变异体：36  命中 36  召回 100.0%`、11 行分类型表 |
+| 3:30 – 4:05 | 粘贴 `benchmark` 命令 | 单个例子不算证据，所以有缺陷注入基准：40 个单点变异体，覆盖层偏、孔偏、漏孔、桥连、漏焊盘、CPL 转错、翻面、坐标偏、BOM 漏料、CPL 漏件、原理图漏脚。命中定义是“出现该类型允许的代码”，不是“随便报一条”。 | `干净板：PASS  问题 0 条  error/blocker 0 条  205 ms`、`变异体：36  命中 36  召回 100.0%`、11 行分类型表 |
 | 4:05 – 4:35 | 换一块板：粘贴 `check "out\signoff\多层控制板-<时间>\package"` | 同一套命令对另一块真实板给出判定：它有 43 个网络、158 个焊盘，结果是 PASS_WITH_WARNINGS。这里要讲清两点：一是它的 IPC-356 只覆盖 76.9% 的引脚，工具只对交集负责并把这件事写进报告；二是 3 条 CPL 坐标差是封装原点口径差，按 warn 提示而不是判错。 | `结论：PASS_WITH_WARNINGS  info=1 warn=4`，`[warn] IPC_COVERAGE_PARTIAL ... 76.9%`、`[warn] CPL_POSITION_MISMATCH LCD1 ... 16.510mm` |
 | 4:35 – 4:50 | 切到 `benchmark.md` 明细表，再切回 `index.html` 和 `board.png` | 每条变异体都有名字、期望代码、实际命中、耗时。HTML 报告给结论、规模、逐条问题、输入文件哈希；PNG 给板面定位。两个真实陷阱也写在报告里：IPC-356 把同一焊盘写成不同引脚名、S 字段把顶层板写成底层——这类差异按坐标和 PCB 数据归一，只作证据，不当错误。 | `benchmark.md` 明细行（如 `layer_shift_top_+0.20_+0.00`、`bridge_U3.A7__U3.A6`、`cpl_rotate_C1_+180`）；`index.html` 的 verdict 徽标与输入哈希表 |
 | 4:50 – 5:00 | 停住不动，念限制 | 它只看铜层连通性，不做阻抗、线宽、间距规则；旋转校验需要 `components.json`；0.05mm 栅格会漏更细的颈；铺铜建模在有的板上不适用，命中门控时它只给提示、不下结论；目前试跑了三块真实板，一块干净通过、两块有条件通过。演示视频之外的结论都不算数。 | 报告底部的边界说明 |
@@ -73,7 +73,7 @@
 | 漏焊盘 `pad_flash_missing_C1.2` | `FAIL   error=2` | `ARTWORK_PAD_INCOMPLETE`（覆盖率 0%）+ `ARTWORK_PAD_POSITION`（1.401mm） |
 | CPL 转错 `cpl_rotate_C1_+180` | `FAIL   error=1` | `CPL_ROTATION_MISMATCH`（相差 180.0°） |
 
-脚本只跑这 4 个，用来在镜头里逐个讲；全量 36 个由 `python -m signoff benchmark` 跑。
+脚本只跑这 4 个，用来在镜头里逐个讲；全量 40 个由 `python -m signoff benchmark` 跑。
 
 ## 附录 B：镜头核对清单
 

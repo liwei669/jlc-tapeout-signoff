@@ -32,7 +32,7 @@ python -m signoff --version
 ```powershell
 python -m signoff selftest      # 好板应当 PASS、0 条问题
 python -m signoff check signoff/fixtures/ch224k
-python -m signoff benchmark     # 36 个注入缺陷，应 36/36 命中
+python -m signoff benchmark     # 40 个注入缺陷，应 40/40 命中
 ```
 
 `check` 会在包旁边生成 `report/` 目录：`report.json`、`report.md`、`index.html`、`board.png`。先打开 `index.html` 看结论与逐条问题，再点开 `board.png` 看板面定位（绿圈=有铜、灰叉=缺铜、红环=问题）。
@@ -230,7 +230,7 @@ python -m signoff check "out\signoff\<工程>-<时间>\package" --bundle
 signoff/            判定逻辑（导出、解析、栅格、拓扑、报告）
 signoff/js/         嘉立创EDA 扩展脚本，每个产物一个
 signoff_mcp.py      stdio MCP 服务
-test_signoff_*.py   146 个离线单元测试
+test_signoff_*.py   147 个离线单元测试
 tools/repo_audit.py 仓库一致性自检（文档链接/数字/版本/脱敏）
 demo/               演示与预演脚本
 docs/               设计实现、验收表、演示分镜、提词卡、提交文案、证据

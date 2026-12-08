@@ -32,6 +32,20 @@ class PipelineTest(unittest.TestCase):
         # 连通域数量应远小于引脚数：说明大面积铺铜被正确合并
         self.assertLess(stats["artwork"]["nodes"], 40)
 
+    def test_mutants_cover_all_scenarios(self):
+        """缺陷注入基准至少 40 个变异体、15 类场景，名字唯一且都能 apply/undo。"""
+        from signoff.defects import build_mutants
+        from signoff.package import load_package
+
+        data = load_package(self.package)
+        mutants = build_mutants(data)
+        self.assertGreaterEqual(len(mutants), 40)
+        self.assertGreaterEqual(len({m.kind for m in mutants}), 15)
+        self.assertEqual(len({m.name for m in mutants}), len(mutants))
+        for mutant in mutants:
+            mutant.apply()
+            mutant.undo()
+
     def test_html_report_shows_model_confidence(self):
         """HTML 报告要有"模型与置信度"面板：分辨率、各层连通块、门控原因都要能看到。"""
         from signoff.check import run_check_data

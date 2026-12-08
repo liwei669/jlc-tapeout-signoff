@@ -20,12 +20,12 @@
 ## 待办模板（复制一行改日期即可）
 
 ```text
-| YYYY-MM-DD | v0.3.0 / <提交短哈希> | python -m signoff benchmark | 干净板 PASS 0 条；36/36 100% | <本机/CI、异常说明> |
+| YYYY-MM-DD | v0.3.0 / <提交短哈希> | python -m signoff benchmark | 干净板 PASS 0 条；40/40 100% | <本机/CI、异常说明> |
 ```
 
 ## 回归判定口径
 
-- `benchmark` 召回低于 **36/36 或 100%**：视为功能回归，必须定位到具体变异体类型；
+- `benchmark` 召回低于 **40/40 或 100%**：视为功能回归，必须定位到具体变异体类型；
 - `selftest` 不是 `PASS 无问题`：先比对 `report/` 里输入文件 SHA256 与仓库样本是否一致；
 - `check` 好板出现 error/blocker：同样先核对输入哈希，再查最近改动是否影响判定；
 - 耗时超过 2s 但结论正确：只记录，不作为回归。

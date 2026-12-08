@@ -1,68 +1,74 @@
-# 缺陷注入基准快照（2026-12-07，Windows 11 / Python 3.15）
+# 缺陷注入基准快照
 
-> 本文件由 `python -m signoff benchmark` 生成，用于评审直接查看结果，不需要本机跑；
-> 数字随机器与并发负载浮动，复跑请以当次输出为准。
-
-# 缺陷注入基准
-
-- 样本：`signoff/fixtures/ch224k`
-- 干净板结论：**PASS**，问题 0 条（error/blocker 0 条），耗时 248 ms
-- 变异体：36 个，命中 36 个，**召回率 100.0%**
-- 单板平均耗时：191 ms
+- 样本：`C:\Users\26714\Desktop\jlc-tapeout-signoff\signoff\fixtures\ch224k`（内置真实制造包）
+- 变异体：40 个，命中 40 个，**召回率 100.0%**
+- 干净板：PASS，问题 0 条，error/blocker 0 条，耗时 113 ms
+- 变异体单板平均耗时：96 ms
 
 ## 分类型召回
 
-| 类型 | 命中/总数 | 召回 |
-|---|---|---|
-| bom_drop | 1/1 | 100% |
-| cpl_drop | 1/1 | 100% |
-| cpl_position | 2/2 | 100% |
-| cpl_rotation | 8/8 | 100% |
-| cpl_side | 2/2 | 100% |
-| drill_delete | 1/1 | 100% |
-| drill_shift | 4/4 | 100% |
-| layer_shift | 8/8 | 100% |
-| netlist_drop | 1/1 | 100% |
-| pad_missing | 4/4 | 100% |
-| short_bridge | 4/4 | 100% |
+| 类型 | 变异体数 | 命中 | 召回 |
+| --- | --- | --- | --- |
+| bom_drop | 1 | 1 | 100.0% |
+| cpl_drop | 1 | 1 | 100.0% |
+| cpl_position | 2 | 2 | 100.0% |
+| cpl_rotation | 8 | 8 | 100.0% |
+| cpl_side | 2 | 2 | 100.0% |
+| drill_delete | 1 | 1 | 100.0% |
+| drill_shift | 4 | 4 | 100.0% |
+| ipc_coverage | 1 | 1 | 100.0% |
+| layer_shift | 8 | 8 | 100.0% |
+| multi_board | 1 | 1 | 100.0% |
+| netlist_drop | 1 | 1 | 100.0% |
+| pad_coord_shift | 1 | 1 | 100.0% |
+| pad_missing | 4 | 4 | 100.0% |
+| short_bridge | 4 | 4 | 100.0% |
+| stackup_mismatch | 1 | 1 | 100.0% |
+| 合计 | 40 | 40 | 100.0% |
 
-## 明细
+## 单个变异体明细
 
-| 变异体 | 类型 | 命中 | 耗时(ms) | 说明 |
-|---|---|---|---|---|
-| `layer_shift_top_+0.20_+0.00` | layer_shift | 是 | 206 | top 层铜整体偏移 (+0.20, +0.00) mm，模拟层偏/对位错误 |
-| `layer_shift_top_+0.50_+0.00` | layer_shift | 是 | 174 | top 层铜整体偏移 (+0.50, +0.00) mm，模拟层偏/对位错误 |
-| `layer_shift_top_+0.00_+0.40` | layer_shift | 是 | 186 | top 层铜整体偏移 (+0.00, +0.40) mm，模拟层偏/对位错误 |
-| `layer_shift_top_+0.30_+0.30` | layer_shift | 是 | 181 | top 层铜整体偏移 (+0.30, +0.30) mm，模拟层偏/对位错误 |
-| `layer_shift_bottom_+0.20_+0.00` | layer_shift | 是 | 178 | bottom 层铜整体偏移 (+0.20, +0.00) mm，模拟层偏/对位错误 |
-| `layer_shift_bottom_+0.50_+0.00` | layer_shift | 是 | 182 | bottom 层铜整体偏移 (+0.50, +0.00) mm，模拟层偏/对位错误 |
-| `layer_shift_bottom_+0.00_+0.40` | layer_shift | 是 | 185 | bottom 层铜整体偏移 (+0.00, +0.40) mm，模拟层偏/对位错误 |
-| `layer_shift_bottom_+0.30_+0.30` | layer_shift | 是 | 185 | bottom 层铜整体偏移 (+0.30, +0.30) mm，模拟层偏/对位错误 |
-| `drill_shift_+0.40_+0.00` | drill_shift | 是 | 178 | 金属化孔整体偏移 (+0.40, +0.00) mm，模拟钻孔对位错误 |
-| `drill_shift_+1.20_+0.00` | drill_shift | 是 | 176 | 金属化孔整体偏移 (+1.20, +0.00) mm，模拟钻孔对位错误 |
-| `drill_shift_+0.80_-0.80` | drill_shift | 是 | 181 | 金属化孔整体偏移 (+0.80, -0.80) mm，模拟钻孔对位错误 |
-| `drill_shift_+0.00_+1.50` | drill_shift | 是 | 179 | 金属化孔整体偏移 (+0.00, +1.50) mm，模拟钻孔对位错误 |
-| `drill_delete_plated` | drill_delete | 是 | 139 | 删掉全部金属化孔，模拟钻孔文件漏孔/漏导出 |
-| `bridge_U3.A7__U3.A6` | short_bridge | 是 | 180 | 在 top 层把 U3.A7(DM) 与 U3.A6(DP) 用 0.25mm 线连起来 |
-| `bridge_U3.B6__U3.A7` | short_bridge | 是 | 184 | 在 top 层把 U3.B6(DP) 与 U3.A7(DM) 用 0.25mm 线连起来 |
-| `bridge_U3.A6__U3.B7` | short_bridge | 是 | 190 | 在 top 层把 U3.A6(DP) 与 U3.B7(DM) 用 0.25mm 线连起来 |
-| `bridge_U3.B7__U3.A5` | short_bridge | 是 | 175 | 在 top 层把 U3.B7(DM) 与 U3.A5(CC1) 用 0.25mm 线连起来 |
-| `pad_flash_missing_C1.2` | pad_missing | 是 | 187 | 删掉 C1.2 在 top 层的焊盘闪光，模拟漏焊盘 |
-| `pad_flash_missing_LED1.1` | pad_missing | 是 | 184 | 删掉 LED1.1 在 top 层的焊盘闪光，模拟漏焊盘 |
-| `pad_flash_missing_R1.1` | pad_missing | 是 | 184 | 删掉 R1.1 在 top 层的焊盘闪光，模拟漏焊盘 |
-| `pad_flash_missing_R2.2` | pad_missing | 是 | 184 | 删掉 R2.2 在 top 层的焊盘闪光，模拟漏焊盘 |
-| `cpl_rotate_C1_+180` | cpl_rotation | 是 | 186 | 把 C1 的贴片旋转角改 +180°，模拟 CPL 转错 |
-| `cpl_rotate_C1_+90` | cpl_rotation | 是 | 190 | 把 C1 的贴片旋转角改 +90°，模拟 CPL 转错 |
-| `cpl_rotate_LED1_+180` | cpl_rotation | 是 | 180 | 把 LED1 的贴片旋转角改 +180°，模拟 CPL 转错 |
-| `cpl_rotate_LED1_+90` | cpl_rotation | 是 | 186 | 把 LED1 的贴片旋转角改 +90°，模拟 CPL 转错 |
-| `cpl_rotate_R1_+180` | cpl_rotation | 是 | 196 | 把 R1 的贴片旋转角改 +180°，模拟 CPL 转错 |
-| `cpl_rotate_R1_+90` | cpl_rotation | 是 | 210 | 把 R1 的贴片旋转角改 +90°，模拟 CPL 转错 |
-| `cpl_rotate_R2_+180` | cpl_rotation | 是 | 213 | 把 R2 的贴片旋转角改 +180°，模拟 CPL 转错 |
-| `cpl_rotate_R2_+90` | cpl_rotation | 是 | 208 | 把 R2 的贴片旋转角改 +90°，模拟 CPL 转错 |
-| `cpl_side_C1` | cpl_side | 是 | 235 | 把 C1 的贴片板面从 top 改成 B，模拟贴错面 |
-| `cpl_side_LED1` | cpl_side | 是 | 205 | 把 LED1 的贴片板面从 top 改成 B，模拟贴错面 |
-| `cpl_shift_R1_+0.30_+0.00` | cpl_position | 是 | 211 | 把 R1 的贴片坐标平移 (+0.30, +0.00) mm，模拟坐标导错 |
-| `cpl_shift_R2_+0.30_+0.00` | cpl_position | 是 | 278 | 把 R2 的贴片坐标平移 (+0.30, +0.00) mm，模拟坐标导错 |
-| `bom_drop_line` | bom_drop | 是 | 241 | 删掉 BOM 一行（R2,R3,R4,R5,R6），模拟 BOM 漏料 |
-| `cpl_drop_R6` | cpl_drop | 是 | 184 | 删掉贴片坐标里 R6 一行，模拟 CPL 漏件 |
-| `s1_drop_pin_C1.2` | netlist_drop | 是 | 172 | 从原理图网表 VDD 里删掉引脚 C1.2，模拟改版后网表不同步 |
+| 变异体 | 类型 | 期望代码 | 实际命中 | 命中 | 耗时 |
+| --- | --- | --- | --- | --- | --- |
+| `layer_shift_top_+0.20_+0.00` | layer_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | 是 | 90 ms |
+| `layer_shift_top_+0.50_+0.00` | layer_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_OPEN_SKIPPED、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION、ARTWORK_SHORT | 是 | 89 ms |
+| `layer_shift_top_+0.00_+0.40` | layer_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_MODEL_LOW_CONFIDENCE、ARTWORK_OPEN、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION、ARTWORK_PAD_SMALL、ARTWORK_SHORT | 是 | 92 ms |
+| `layer_shift_top_+0.30_+0.30` | layer_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_MODEL_LOW_CONFIDENCE、ARTWORK_OPEN、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION、ARTWORK_SHORT | 是 | 93 ms |
+| `layer_shift_bottom_+0.20_+0.00` | layer_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | 是 | 92 ms |
+| `layer_shift_bottom_+0.50_+0.00` | layer_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_MODEL_LOW_CONFIDENCE、ARTWORK_OPEN、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION、ARTWORK_SHORT | 是 | 91 ms |
+| `layer_shift_bottom_+0.00_+0.40` | layer_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_MODEL_LOW_CONFIDENCE、ARTWORK_OPEN、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION、ARTWORK_SHORT | 是 | 91 ms |
+| `layer_shift_bottom_+0.30_+0.30` | layer_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_OPEN、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION、ARTWORK_SHORT | 是 | 93 ms |
+| `drill_shift_+0.40_+0.00` | drill_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_SHORT | 是 | 91 ms |
+| `drill_shift_+1.20_+0.00` | drill_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_MODEL_LOW_CONFIDENCE、ARTWORK_OPEN、ARTWORK_SHORT | 是 | 91 ms |
+| `drill_shift_+0.80_-0.80` | drill_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_MODEL_LOW_CONFIDENCE、ARTWORK_OPEN、ARTWORK_SHORT | 是 | 91 ms |
+| `drill_shift_+0.00_+1.50` | drill_shift | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_MODEL_LOW_CONFIDENCE、ARTWORK_OPEN、ARTWORK_SHORT | 是 | 90 ms |
+| `drill_delete_plated` | drill_delete | ARTWORK_OPEN、ARTWORK_SHORT、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_OFFSET、ARTWORK_PAD_POSITION | ARTWORK_MODEL_LOW_CONFIDENCE、ARTWORK_OPEN | 是 | 84 ms |
+| `bridge_U3.A7__U3.A6` | short_bridge | ARTWORK_SHORT | ARTWORK_SHORT | 是 | 93 ms |
+| `bridge_U3.B6__U3.A7` | short_bridge | ARTWORK_SHORT | ARTWORK_SHORT | 是 | 92 ms |
+| `bridge_U3.A6__U3.B7` | short_bridge | ARTWORK_SHORT | ARTWORK_SHORT | 是 | 90 ms |
+| `bridge_U3.B7__U3.A5` | short_bridge | ARTWORK_SHORT | ARTWORK_SHORT | 是 | 91 ms |
+| `pad_flash_missing_C1.2` | pad_missing | ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_OFFSET、ARTWORK_OPEN | ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_POSITION | 是 | 90 ms |
+| `pad_flash_missing_LED1.1` | pad_missing | ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_OFFSET、ARTWORK_OPEN | ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_POSITION | 是 | 90 ms |
+| `pad_flash_missing_R1.1` | pad_missing | ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_OFFSET、ARTWORK_OPEN | ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_POSITION | 是 | 90 ms |
+| `pad_flash_missing_R2.2` | pad_missing | ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_NO_COPPER、ARTWORK_PAD_OFFSET、ARTWORK_OPEN | ARTWORK_PAD_INCOMPLETE、ARTWORK_PAD_POSITION | 是 | 91 ms |
+| `cpl_rotate_C1_+180` | cpl_rotation | CPL_ROTATION_MISMATCH | CPL_ROTATION_MISMATCH | 是 | 89 ms |
+| `cpl_rotate_C1_+90` | cpl_rotation | CPL_ROTATION_MISMATCH | CPL_ROTATION_MISMATCH | 是 | 90 ms |
+| `cpl_rotate_LED1_+180` | cpl_rotation | CPL_ROTATION_MISMATCH | CPL_ROTATION_MISMATCH | 是 | 111 ms |
+| `cpl_rotate_LED1_+90` | cpl_rotation | CPL_ROTATION_MISMATCH | CPL_ROTATION_MISMATCH | 是 | 98 ms |
+| `cpl_rotate_R1_+180` | cpl_rotation | CPL_ROTATION_MISMATCH | CPL_ROTATION_MISMATCH | 是 | 98 ms |
+| `cpl_rotate_R1_+90` | cpl_rotation | CPL_ROTATION_MISMATCH | CPL_ROTATION_MISMATCH | 是 | 109 ms |
+| `cpl_rotate_R2_+180` | cpl_rotation | CPL_ROTATION_MISMATCH | CPL_ROTATION_MISMATCH | 是 | 91 ms |
+| `cpl_rotate_R2_+90` | cpl_rotation | CPL_ROTATION_MISMATCH | CPL_ROTATION_MISMATCH | 是 | 99 ms |
+| `cpl_side_C1` | cpl_side | CPL_SIDE_MISMATCH | CPL_SIDE_MISMATCH | 是 | 96 ms |
+| `cpl_side_LED1` | cpl_side | CPL_SIDE_MISMATCH | CPL_SIDE_MISMATCH | 是 | 99 ms |
+| `cpl_shift_R1_+0.30_+0.00` | cpl_position | CPL_POSITION_MISMATCH | CPL_POSITION_MISMATCH | 是 | 90 ms |
+| `cpl_shift_R2_+0.30_+0.00` | cpl_position | CPL_POSITION_MISMATCH | CPL_POSITION_MISMATCH | 是 | 95 ms |
+| `bom_drop_line` | bom_drop | BOM_COMPONENT_MISSING、BOM_REFDES_MISSING | BOM_COMPONENT_MISSING | 是 | 131 ms |
+| `cpl_drop_R6` | cpl_drop | CPL_COMPONENT_MISSING、CPL_REFDES_MISSING | CPL_COMPONENT_MISSING | 是 | 118 ms |
+| `stackup_copper_layer_drop` | stackup_mismatch | STACKUP_COPPER_LAYER_MISMATCH | STACKUP_COPPER_LAYER_MISMATCH | 是 | 103 ms |
+| `ipc_coverage_drop` | ipc_coverage | IPC_COVERAGE_PARTIAL | ARTWORK_OPEN_SKIPPED、IPC_COVERAGE_PARTIAL | 是 | 116 ms |
+| `pad_coord_shift_+0.30` | pad_coord_shift | PAD_COORD_MISMATCH | PAD_COORD_MISMATCH | 是 | 101 ms |
+| `multi_board_marker` | multi_board | MULTI_BOARD_PARTIAL | MULTI_BOARD_PARTIAL | 是 | 106 ms |
+| `s1_drop_pin_C1.2` | netlist_drop | S1_S2_PIN_MISSING、S1_S2_NET_SPLIT、S1_S2_PIN_EXTRA、S1_S2_NET_MERGE | S1_S2_PIN_EXTRA、S1_S2_TOPOLOGY_MISMATCH | 是 | 108 ms |
+
+复跑：`python -m signoff benchmark --out out/benchmark`（同一台机器上结论一致，耗时会随负载浮动）。

@@ -21,14 +21,14 @@
 | --- | --- |
 | **它回答什么问题** | 交给板厂的这包制造文件，做出来的板子连接是不是设计意图那个样子 |
 | **和 DRC / IPC-356 的区别** | 那两个都在 EDA 内部、由同一个导出器生成；本工具从 Gerber/钻孔反推物理铜连通性，导出器错时能独立发现 |
-| **数字** | 缺陷注入 36/36 召回、干净板 0 误报、146 个离线用例、单板完整产物 1.45–1.7s |
+| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、147 个离线用例、单板完整产物 1.45–1.7s |
 | **一条命令** | `python -m signoff selftest`（离线，不需要 EDA，不需要联网） |
 | **产物** | 带坐标的 JSON/Markdown/HTML 报告、板面证据图、每条问题的 4 倍放大定位图、一页 A4 签核单 PDF、可归档的离线证据包 |
 | **接口** | CLI 五条子命令 + stdio MCP 服务（Claude Desktop / Cursor / VS Code 可直接接） |
 
 - **只读**：导出前复制工程副本，前后各做一次 SHA256 快照，原工程零改动。
 - **离线**：`check`、`selftest`、`benchmark` 只读制造包，不需要 EDA 在运行，也不需要联网。
-- **可自证失效**：36 个真实缺陷注入变异体，召回 36/36，干净板误报 0 条。
+- **可自证失效**：40 个真实缺陷注入变异体，召回 40/40，干净板误报 0 条。
 
 ## 1. 为什么不是又一个 DRC
 
@@ -62,7 +62,7 @@ python -m signoff selftest
 # 2) 离线签核：直接对制造包执行，输出 json / md / html / png
 python -m signoff check signoff/fixtures/ch224k
 
-# 3) 缺陷注入基准：36 个变异体，统计召回、误报、耗时
+# 3) 缺陷注入基准：40 个变异体，统计召回、误报、耗时
 python -m signoff benchmark
 ```
 
@@ -202,7 +202,7 @@ S3 的物理反推：
 
 耗时分解写在 `report.json` 的 `stats` 里（`artwork_ms`、`topology_s1_s2_ms`、`pad_positions_ms` 等）；机器负载会影响绝对耗时，结论与召回在复跑中不变。
 
-### 5.3 缺陷注入基准（36 个真实变异体）
+### 5.3 缺陷注入基准（40 个真实变异体）
 
 做法：在真实样本的内存对象上做单点「外科手术」，每个变异体只改一处，跑完立刻还原，不写回工程、不碰原始文件；命中定义为「出现了该类型允许的 finding 代码」。
 
@@ -219,9 +219,13 @@ S3 的物理反推：
 | BOM 漏料 | 1 | 1 | 100% |
 | CPL 漏件 | 1 | 1 | 100% |
 | 原理图漏脚 | 1 | 1 | 100% |
-| 合计 | 36 | 36 | 100% |
+| 叠层铜层缺失（stackup_mismatch） | 1 | 1 | 100% |
+| IPC-356 覆盖不足（ipc_coverage） | 1 | 1 | 100% |
+| 焊盘坐标偏移（pad_coord_shift） | 1 | 1 | 100% |
+| 多 Board 工程（multi_board） | 1 | 1 | 100% |
+| 合计 | 40 | 40 | 100% |
 
-干净板误报 0 条，变异体单板平均耗时 203 到 210ms，分类型召回均为 100%。
+干净板误报 0 条，变异体单板平均耗时约 100ms，分类型召回均为 100%（15 类缺陷）。
 
 完整明细（每个变异体的期望代码、实际命中、耗时）见 [基准快照](docs/benchmark.md)，可用 `python -m signoff benchmark --out out/benchmark` 复跑生成同名文件。
 
@@ -310,10 +314,10 @@ S3 的物理反推：
 | 真实 EDA 工程一键导出制造包，且原工程零改动 | 一条命令产出全部制造文件；导出前后原工程 SHA256 一致 | 三块真实板的 `manifest.json` 中 `warnings` 为空，`original_unchanged` 为真 | 已达成 |
 | 三方网表等价可判定，好板零误报 | S1/S2 端点拓扑 0 差异，S2/IPC-356 在覆盖率 100% 下网表 0 差异；好板 0 error / 0 warn | CH224K `结论：PASS  无问题`，0 条 finding | 已达成 |
 | 从制造文件反推物理连通性，检出开路与短路 | 桥连、孔偏移、漏孔等注入缺陷全部命中 | `short_bridge` 4/4、`drill_shift` 4/4、`drill_delete` 1/1、`pad_missing` 4/4 | 已达成 |
-| 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 36/36，召回 100%，11 种类型分类型均 100% | 已达成 |
+| 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 40/40，召回 100%，15 种类型分类型均 100% | 已达成 |
 | 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.56s；核心签核 194 到 245ms | 已达成 |
 | 全新克隆可复现 | 新克隆 + 新 venv + `pip install -r requirements.txt` 后，测试/自检/基准/签核/批量/证据包全部跑通 | 独立临时目录实测通过（89 文件、1.61 MB），记录见 `docs/evidence/fresh-clone-check.md` | 已达成 |
-| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 146 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
+| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 147 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出并给出判定，另有 4 层板实测 | 三块 2 层真实板 + 三块 4 层样例板均完成导出与判定；4 层结果与假设见 `docs/evidence/multilayer-boards.md` | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
@@ -508,7 +512,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | --- | --- |
 | 独立公开仓库 | 本仓库只包含投板签核工具（`signoff/`、`signoff_mcp.py`、测试、文档、`demo/`），不携带其它产品代码 |
 | 提交记录 | 按里程碑分批提交：导出链路、artwork 反推、拓扑比对、缺陷注入基准、文档与演示脚本；每一步都能用命令复现 |
-| ≥3 个可运行用例 | 146 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
+| ≥3 个可运行用例 | 147 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
 | 真实 I/O | 三块真实嘉立创EDA 工程导出并判定（结果见第 5 节），内置 CH224K 真实制造包快照供离线复现 |
 | 异常处理 | 制造包缺文件 → `SIGNOFF_CRASH`（blocker）+ 退出码 2，报告仍生成；工程路径不存在 → 退出码 1，与「板子不合格」区分 |
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |

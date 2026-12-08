@@ -11,10 +11,13 @@
 - `check --resolution`：artwork 栅格分辨率可调（默认 0.05mm），稠密板用 0.025 复核可疑短路；
   `batch` 与 MCP `signoff_check_package` 同步支持。0.01mm 局部复核结论：
   `C6 + D5` 是栅格取整假短路，`$1N201895 + GND` 是平面层建模问题。
-- 新增 `docs/evaluation.md`（评审速览）：13 块工程实测、36/36 基准、性能与已知边界一页汇总。
+- 新增 `docs/evaluation.md`（评审速览）：13 块工程实测、40/40 基准、性能与已知边界一页汇总。
 
 - HTML 报告新增「模型与置信度」面板：栅格分辨率与网格、各层铜连通块数、门控降级原因、
   多 Board 工程范围一目了然；报告不只给结论，也摊开这一轮判定的前提。
+
+- 缺陷注入基准扩到 40 个变异体 / 15 类：新增叠层铜层缺失、IPC-356 覆盖不足、焊盘坐标偏移、多 Board 工程四类，
+  召回仍为 40/40；快照见 `docs/benchmark.md`。
 
 ## v0.3.0（2026-12-08）
 
@@ -49,7 +52,7 @@
 - CLI 新增 `explain` 子命令：离线查问题代码含义（单查 / 列全部 / `--json`）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据。
 - 评审期复跑记录 `docs/results.md`；在线示例报告（GitHub Pages，生成脚本 `tools/build_pages.py`）；提交前自检 `tools/pre_submit_check.py` 与清单 `docs/pre-submit-checklist.md`。
 - CI 增加 concurrency（同分支新提交取消旧任务）与 `docs/ci.md`（开发期降噪、分支模型）。
-- 用例 146 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
+- 用例 147 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
 
 ## v0.2.0（2026-12-08）
 

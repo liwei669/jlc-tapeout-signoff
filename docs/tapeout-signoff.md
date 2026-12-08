@@ -250,11 +250,11 @@ artwork 连通性重建依赖“铜的多边形语义”。铺铜隔离带、热
 | `bom_drop` | 1 | 删掉 BOM 里位号最多的一行 | `BOM_COMPONENT_MISSING` `BOM_REFDES_MISSING` |
 | `cpl_drop` | 1 | 删掉 CPL 里一行 | `CPL_COMPONENT_MISSING` `CPL_REFDES_MISSING` |
 | `netlist_drop` | 1 | 从 S1 的多引脚网络里删掉一个引脚 | `S1_S2_PIN_MISSING` `S1_S2_PIN_EXTRA`；实际命中来自 `S1_S2_PIN_MISSING` |
-| 合计 | 36 | — | — |
+| 合计 | 40 | — | — |
 
 ### 6.3 指标口径
 
-- **召回** = 命中变异体数 / 变异体总数。当前 36/36，即 100%，分类型均为 100%。
+- **召回** = 命中变异体数 / 变异体总数。当前 40/40，即 100%，分类型均为 100%。
 - **干净板误报** = 未注入缺陷时报告中 error 与 blocker 的条数。当前 0。
 - **单板耗时** = 一次完整 `check` 的墙钟时间，含 artwork 栅格化。干净板复跑 194 到 234ms，变异体平均 199 到 235ms。
 - 基准文件写入 `benchmark.json` 与 `benchmark.md`，逐条包含变异体名、类型、期望代码、实际命中代码、耗时。`benchmark` 子命令在召回低于 80% 或干净板出现 error 时返回退出码 2，把“基准退化”当成失败而不是提示。

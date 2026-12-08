@@ -314,6 +314,100 @@ def _drop_net_pin(data: PackageData, net: str, pin) -> Mutant:
     )
 
 
+def _drop_stackup_layer(data: PackageData) -> Mutant:
+    layers = data.stackup.get("layers") or []
+    copper_index = next((i for i, item in enumerate(layers) if (item.get("kind") or "").lower() == "copper" and i > 0), None)
+    removed = None
+
+    def apply() -> None:
+        nonlocal removed
+        if copper_index is None:
+            return
+        removed = data.stackup["layers"].pop(copper_index)
+
+    def undo() -> None:
+        if removed is not None:
+            data.stackup["layers"].insert(copper_index, removed)
+
+    return Mutant(
+        name="stackup_copper_layer_drop",
+        kind="stackup_mismatch",
+        codes=("STACKUP_COPPER_LAYER_MISMATCH",),
+        apply=apply,
+        undo=undo,
+        detail="叠层里删掉一层铜，模拟叠层配置与 Gerber 不一致",
+    )
+
+
+def _drop_ipc_records(data: PackageData) -> Mutant:
+    original = list(data.ipc.pads)
+
+    def apply() -> None:
+        data.ipc.pads = [pad for index, pad in enumerate(original) if index % 7 != 0]
+
+    def undo() -> None:
+        data.ipc.pads = original
+
+    return Mutant(
+        name="ipc_coverage_drop",
+        kind="ipc_coverage",
+        codes=("IPC_COVERAGE_PARTIAL",),
+        apply=apply,
+        undo=undo,
+        detail="删掉约 1/7 的 IPC-356 焊盘记录，模拟测试点文件覆盖不全",
+    )
+
+
+def _shift_pad_coordinate(data: PackageData) -> Mutant:
+    target = None
+    index = None
+    for i, pad in enumerate(data.pads.pads):
+        if pad.side in (TOP, BOTTOM) and pad.net and not _is_unknown_net(pad.net):
+            target, index = pad, i
+            break
+    shifted = replace(target, x=target.x + 0.3) if target else None
+
+    def apply() -> None:
+        if index is not None and shifted is not None:
+            data.pads.pads[index] = shifted
+
+    def undo() -> None:
+        if index is not None and target is not None:
+            data.pads.pads[index] = target
+
+    return Mutant(
+        name="pad_coord_shift_+0.30",
+        kind="pad_coord_shift",
+        codes=("PAD_COORD_MISMATCH",),
+        apply=apply,
+        undo=undo,
+        detail="只把 PCB 侧一个焊盘坐标挪 0.3mm，模拟焊盘坐标导出错",
+    )
+
+
+def _mark_multi_board(data: PackageData) -> Mutant:
+    original = dict(data.pcb_info or {})
+
+    def apply() -> None:
+        data.pcb_info = {
+            "boards": [{"name": "Board1"}, {"name": "Board2"}],
+            "pcbs": [{"name": "PCB1"}, {"name": "PCB2"}],
+            "current": {"name": "PCB1", "board": "Board1"},
+        }
+
+    def undo() -> None:
+        data.pcb_info = original
+
+    return Mutant(
+        name="multi_board_marker",
+        kind="multi_board",
+        codes=("MULTI_BOARD_PARTIAL",),
+        apply=apply,
+        undo=undo,
+        detail="把单板制造包标记为多 Board 工程，模拟一次只导出一个 PCB 的场景",
+    )
+
+
 def _pick_pad_pairs(data: PackageData, layer: str, limit: int) -> list[tuple[Pad, Pad]]:
     pads = [
         p for p in data.ipc.pads if p.side == layer and not _is_unknown_net(p.net)
@@ -369,6 +463,14 @@ def build_mutants(data: PackageData) -> list[Mutant]:
         mutants.append(_shift_cpl(data, refdes, 0.3, 0.0))
     mutants.append(_drop_bom_line(data))
     mutants.append(_drop_cpl_row(data))
+
+    # 叠层 / IPC 覆盖 / 坐标 / 多 Board：真实工程里最常见的四类"源侧不一致"
+    mutants.append(_drop_stackup_layer(data))
+    if data.ipc is not None:
+        mutants.append(_drop_ipc_records(data))
+    if data.pads is not None:
+        mutants.append(_shift_pad_coordinate(data))
+    mutants.append(_mark_multi_board(data))
 
     # 网表侧变异：挑一个多引脚网络删掉一个脚
     for net, pins in list(data.s1.nets.items()):

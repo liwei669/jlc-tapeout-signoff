@@ -20,14 +20,14 @@ CLI entry point: `python -m signoff`. Python package: `signoff`. MIT licensed.
 | --- | --- |
 | **The question it answers** | Does the board built from this fabrication package have the connectivity the design intends |
 | **Why not DRC / IPC-356** | Both live inside the EDA and are produced by the same exporter; this tool reconstructs physical copper connectivity from Gerber and drill data, so it can catch exporter mistakes independently |
-| **Numbers** | 36/36 defect mutants detected, 0 false positives on a clean board, 146 offline tests, 1.45–1.56 s for a full set of artifacts per board |
+| **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 147 offline tests, 1.45–1.56 s for a full set of artifacts per board |
 | **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
 | **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
 | **Interfaces** | Five CLI subcommands plus a stdio MCP server (Claude Desktop / Cursor / VS Code) |
 
 - **Read-only.** The project is copied before export and hashed with SHA256 before and after; the original project is never modified.
 - **Offline.** `check`, `selftest` and `benchmark` read only the fabrication package. No EDA instance and no network access are required.
-- **Falsifiable.** 36 defect-injection mutants, 36/36 detected, 0 false positives on a clean board.
+- **Falsifiable.** 40 defect-injection mutants, 40/40 detected, 0 false positives on a clean board.
 
 ## 1. Why this is not another DRC
 
@@ -61,7 +61,7 @@ python -m signoff selftest
 # 2) Offline sign-off: run directly against a fabrication package; writes json / md / html / png
 python -m signoff check signoff/fixtures/ch224k
 
-# 3) Defect-injection benchmark: 36 mutants, reports recall, false positives and timing
+# 3) Defect-injection benchmark: 40 mutants, reports recall, false positives and timing
 python -m signoff benchmark
 ```
 
@@ -201,7 +201,7 @@ Sample: CH224K sink module (public reference design), a real LCEDA Pro project f
 
 The per-stage breakdown is written into `report.json` under `stats` (`artwork_ms`, `topology_s1_s2_ms`, `pad_positions_ms`, ...). Absolute timings depend on machine load; verdicts and recall do not change across runs.
 
-### 5.3 Defect-injection benchmark (36 real mutants)
+### 5.3 Defect-injection benchmark (40 real mutants)
 
 Method: a single-point “surgical” edit on in-memory objects of the real sample. Each mutant changes exactly one thing and is reverted immediately; nothing is written back to the project or the source files. A hit means “a finding code allowed for that defect type appeared”, not merely “something was reported”.
 
@@ -218,9 +218,13 @@ Method: a single-point “surgical” edit on in-memory objects of the real samp
 | BOM missing part | 1 | 1 | 100% |
 | CPL missing part | 1 | 1 | 100% |
 | Schematic missing pin | 1 | 1 | 100% |
-| Total | 36 | 36 | 100% |
+| Stackup copper layer missing (`stackup_mismatch`) | 1 | 1 | 100% |
+| IPC-356 coverage drop (`ipc_coverage`) | 1 | 1 | 100% |
+| Pad coordinate shift (`pad_coord_shift`) | 1 | 1 | 100% |
+| Multi-board project (`multi_board`) | 1 | 1 | 100% |
+| Total | 40 | 40 | 100% |
 
-The clean board yields 0 false positives; the average per-board time across mutants is 203–210 ms, and recall is 100% within every defect type.
+The clean board yields 0 false positives; the average per-board time across mutants is about 100 ms, and recall is 100% within every defect type (15 kinds).
 
 ### 5.4 Results on three real projects
 
@@ -306,9 +310,9 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | One-command export of a real EDA project, original untouched | A single command produces every fabrication file; the original project hashes identically before and after | All three real boards show empty `warnings` and `original_unchanged` true in `manifest.json` | Met |
 | Three-source netlist equivalence is decidable, clean board has no false positives | 0 endpoint-topology differences between S1/S2; 0 netlist differences between S2/IPC-356 at 100% coverage; 0 error / 0 warn on a clean board | CH224K prints `结论：PASS  无问题` with 0 findings | Met |
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
-| Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 36/36, recall 100%, 100% within each of the 11 types | Met |
+| Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 40/40, recall 100%, 100% within each of the 15 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.30–1.39 s; core sign-off 194–245 ms | Met |
-| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 146 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
+| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 147 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real boards exported and judged: 1 PASS, 2 PASS_WITH_WARNINGS (1 with the artwork verdict gated) | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
@@ -497,7 +501,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | --- | --- |
 | Standalone public repository | The repository contains only the tape-out sign-off tool (`signoff/`, `signoff_mcp.py`, tests, docs, `demo/`), with no other product code |
 | Commit history | Committed in milestones: export pipeline, artwork reconstruction, topology comparison, defect-injection benchmark, docs and demo scripts; every step is reproducible with a command |
-| At least 3 runnable cases | 146 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
+| At least 3 runnable cases | 147 unit tests; plus the `selftest`, `check` and `benchmark` offline commands and the `demo/run_demo.ps1` script |
 | Real I/O | Three real LCEDA Pro projects exported and judged (results in section 5); the real CH224K fabrication package is bundled for offline reproduction |
 | Error handling | Missing fabrication file → `SIGNOFF_CRASH` (blocker) with exit code 2, report still written; missing project path → exit code 1, distinct from “board is bad” |
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |

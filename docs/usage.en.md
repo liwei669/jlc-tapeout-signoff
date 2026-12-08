@@ -33,7 +33,7 @@ The repository ships a frozen fabrication package of a real board; every offline
 ```powershell
 python -m signoff selftest      # clean board should PASS with 0 findings
 python -m signoff check signoff/fixtures/ch224k
-python -m signoff benchmark     # 36 injected defects, expect 36/36 detected
+python -m signoff benchmark     # 40 injected defects, expect 40/40 detected
 ```
 
 `check` writes a `report/` directory next to the package: `report.json`, `report.md`, `index.html`,
@@ -190,7 +190,7 @@ Read access is limited to `--allowed-root`; write access to `--out-root`.
 signoff/            verdict logic (export, parsers, raster, topology, reports)
 signoff/js/         LCEDA extension scripts, one per artifact
 signoff_mcp.py      stdio MCP server
-test_signoff_*.py   146 offline unit tests
+test_signoff_*.py   147 offline unit tests
 tools/              repository self-audit (links, numbers, version, sanitisation)
 demo/               demo and recording-rehearsal scripts
 docs/               design, acceptance table, demo script, cue card, submission copy, evidence
