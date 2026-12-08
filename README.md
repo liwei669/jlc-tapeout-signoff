@@ -12,6 +12,8 @@
 
 命令行入口 `python -m signoff`，Python 包名 `signoff`，MIT 许可。
 
+**在线示例报告**（不用装任何东西）：https://liwei669.github.io/jlc-tapeout-signoff/ —— 对内置真实制造包注入一条桥连后，工具实际给出的 FAIL 报告。
+
 ## 30 秒了解
 
 | | |

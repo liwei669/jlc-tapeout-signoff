@@ -8,6 +8,8 @@ One command exports an LCEDA Pro project into a fabrication package, reconciles 
 
 CLI entry point: `python -m signoff`. Python package: `signoff`. MIT licensed.
 
+**Live sample report** (nothing to install): https://liwei669.github.io/jlc-tapeout-signoff/ — the actual FAIL report produced after injecting a bridge into the bundled real fabrication package.
+
 ## Understand it in 30 seconds
 
 | | |
