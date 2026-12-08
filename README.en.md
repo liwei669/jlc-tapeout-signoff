@@ -316,7 +316,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real 2-layer boards (1 PASS, 2 PASS_WITH_WARNINGS) plus ten multilayer sample boards (4/6/8 layers; 9 PASS_WITH_WARNINGS, 1 source-side difference) were exported and judged | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
-| Demo video | Screen recording showing real I/O, error handling and limitations | Storyboard and demo scripts ready (`docs/demo-script.md`, `demo/run_demo.ps1`); not recorded yet | Not met |
+| Demo video | Screen recording showing real I/O, error handling and limitations | Real I/O, error handling and limitations can all be reproduced offline with the `demo/` scripts; the video is recorded by the author (recording materials are not part of this repository) | Not met |
 
 ## 7. Known limitations
 
@@ -507,7 +507,7 @@ The export scripts under `signoff/js/` call only public extension APIs of LCEDA 
 | Known limitations | Section 7 lists them: copper-connectivity scope, gated downgrade, IPC coverage shortfall, blind/buried vias unmodelled |
 | Hashtags | `#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛` |
 
-Related documents: [evaluation summary](docs/evaluation.md), [pre-submit checklist](docs/pre-submit-checklist.md), [CI notes](docs/ci.md), [review-period rerun log](docs/results.md), [usage guide](docs/usage.en.md), [usage manual (Chinese)](docs/usage.md), [design and implementation](docs/tapeout-signoff.md), [acceptance table](docs/acceptance.md), [5-minute demo script](docs/demo-script.md), [recording cue card](docs/record-card.md), [submission copy](docs/submission.md), [benchmark details](docs/benchmark.md), [multi-vendor evidence](docs/evidence/README.md), [changelog](CHANGELOG.md) — the README and usage guide have English versions; the deep design docs are in Chinese.
+Related documents: [evaluation summary](docs/evaluation.md), [CI notes](docs/ci.md), [review-period rerun log](docs/results.md), [usage guide](docs/usage.en.md), [usage manual (Chinese)](docs/usage.md), [design and implementation](docs/tapeout-signoff.md), [acceptance table](docs/acceptance.md), [benchmark details](docs/benchmark.md), [multi-vendor evidence](docs/evidence/README.md), [changelog](CHANGELOG.md) — the README and usage guide have English versions; the deep design docs are in Chinese.
 
 ## 13. License
 

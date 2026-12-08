@@ -321,7 +321,7 @@ S3 的物理反推：
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出并给出判定，另有 4 层板实测 | 三块 2 层真实板 + 三块 4 层样例板均完成导出与判定；4 层结果与假设见 `docs/evidence/multilayer-boards.md` | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
-| 演示视频 | 录屏展示真实 I/O、异常处理与局限性 | 分镜与演示脚本已就绪（`docs/demo-script.md`、`demo/run_demo.ps1`），尚未录制 | 未达成 |
+| 演示视频 | 录屏展示真实 I/O、异常处理与局限性 | 真实 I/O、异常处理与局限性都可用 `demo/` 脚本离线复现；视频由作者另行录制（录制资料不随仓库提供） | 未达成 |
 
 ## 7. 已知限制
 
@@ -518,7 +518,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |
 | 话题标签 | `#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛` |
 
-配套文档：[实测总览（评审速览）](docs/evaluation.md)、[提交前清单](docs/pre-submit-checklist.md)、[CI 说明与开发期降噪](docs/ci.md)、[评审期复跑记录](docs/results.md)、[使用手册](docs/usage.md)、[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[5 分钟演示分镜](docs/demo-script.md)、[录屏提词卡](docs/record-card.md)、[提交页文案](docs/submission.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)、[变更记录](CHANGELOG.md)。
+配套文档：[实测总览（评审速览）](docs/evaluation.md)、[CI 说明](docs/ci.md)、[评审期复跑记录](docs/results.md)、[使用手册](docs/usage.md)、[设计实现](docs/tapeout-signoff.md)、[目标验收表](docs/acceptance.md)、[基准明细](docs/benchmark.md)、[多厂商接入证据](docs/evidence/README.md)、[变更记录](CHANGELOG.md)。
 
 ## 13. 许可
 

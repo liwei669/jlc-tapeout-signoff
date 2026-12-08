@@ -70,7 +70,6 @@ GitHub 网页 → 右上头像 → **Settings → Notifications → Actions**：
 ```powershell
 python -m unittest discover -p "test_signoff*.py"
 python tools\repo_audit.py
-python tools\pre_submit_check.py --online
 ```
 
 三条都通过再推 `main`，基本不会红。

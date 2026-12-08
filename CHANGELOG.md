@@ -2,6 +2,8 @@
 
 本项目按里程碑提交。每条都对应可复现命令，不写“优化了体验”这类无法验证的描述。
 
+> 仓库边界：本仓库只包含工程与判定验证。录屏提词卡、演示分镜与提交页文案随交付文档单独提供，不提交到仓库。
+
 ## v0.4.0（2026-12-08）
 
 在 v0.3.0 之上，把“判定可信度”和“评审可用性”补实：门控从 2 条规则扩到 4 条、缺陷注入基准扩到 40 个变异体、报告加“模型与置信度”面板、MCP 增加批量工具。
@@ -59,7 +61,7 @@
 ### 接口与工程
 
 - CLI 新增 `explain` 子命令：离线查问题代码含义（单查 / 列全部 / `--json`）；代码表抽到 `signoff/codes.py`，与 MCP 的 `signoff_explain_codes` 共用同一份数据。
-- 评审期复跑记录 `docs/results.md`；在线示例报告（GitHub Pages，生成脚本 `tools/build_pages.py`）；提交前自检 `tools/pre_submit_check.py` 与清单 `docs/pre-submit-checklist.md`。
+- 评审期复跑记录 `docs/results.md`；在线示例报告（GitHub Pages，生成脚本 `tools/build_pages.py`）。提交前自检与提交清单随交付文档提供，不随仓库。
 - CI 增加 concurrency（同分支新提交取消旧任务）与 `docs/ci.md`（开发期降噪、分支模型）。
 - 用例 149 个；仓库自检脚本强制“文档用例数 = 实际用例数”。
 
@@ -87,7 +89,7 @@
 
 - `integrations/`：Claude Desktop / Cursor / VS Code 三份 MCP 宿主配置与接入说明。
 - 多厂商接入记录：DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条模型自决调用记录，见 `docs/evidence/`。
-- 演示材料：使用手册（中文 `docs/usage.md` 与英文 `docs/usage.en.md`，30 分钟从装环境到读报告）、5 分钟演示分镜、录屏提词卡、录前预演脚本 `demo/prepare_recording.ps1`、提交页文案。
+- 演示材料：使用手册（中文 `docs/usage.md` 与英文 `docs/usage.en.md`，30 分钟从装环境到读报告）；演示分镜、录屏提词卡与提交页文案随交付文档提供，不随仓库。
 - 文档图：板面证据图、定位图、HTML 报告截图、一页签核单实图，全部由真实产物渲染。
 
 ### 工程

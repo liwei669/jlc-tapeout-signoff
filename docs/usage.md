@@ -248,4 +248,4 @@ integrations/       Claude Desktop / Cursor / VS Code 的 MCP 配置
 - [ ] 能解释「IPC-356 只能证明导出器认为它对」这句话
 - [ ] （可选）宿主里能成功调用 `signoff_check_package`
 
-全部打勾，就可以自己录演示视频了：分镜与口播见 [录屏提词卡](record-card.md)，录前用 `demo\prepare_recording.ps1` 预演一遍。
+全部打勾，说明已经能独立使用这个工具了；需要演示时直接跑 `demo\run_demo.ps1 -Offline` 即可把全部镜头过一遍。
