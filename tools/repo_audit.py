@@ -126,6 +126,7 @@ def check_files(problems: list[str]) -> None:
         "docs/evidence/multilayer-boards.md",
         "docs/evidence/readme-walkthrough.md",
         "docs/evidence/more-boards.md",
+        "docs/evidence/real-board-pour-cpl.md",
         "docs/results.md",
         "docs/evaluation.md",
         "signoff/batch.py",

@@ -102,6 +102,9 @@ class ArtworkConnectivity:
     pad_layer_geometry: dict[tuple[str, str], dict[str, tuple[float, float, float]]] = field(default_factory=dict)
     # 整个焊盘坐在铺铜里、靠铺铜归属连通（没有独立走线）
     pad_pour: set = field(default_factory=set)
+    # 铺铜区域列表：{"layer": 层名, "net": 归属网络, "region": 多边形}
+    # 用于判断"焊盘落在铺铜隔离孔里、但四周被同网络铺铜包围"的直连/花焊盘情形
+    pours: list[dict] = field(default_factory=list)
 
     def graph(self, source: str = "artwork") -> NetGraph:
         nets: dict[str, set[tuple[str, str]]] = {}
@@ -836,6 +839,12 @@ def build_connectivity(
     for name in order:
         for pid, _ in pour_regions[name]:
             pour_net.setdefault(pid, None)
+
+    result.pours = [
+        {"layer": name, "net": pour_net.get(pid), "region": region}
+        for name in order
+        for pid, region in pour_regions[name]
+    ]
 
     # 通孔把各层连通域并起来；落在铺铜里的孔把铺铜节点也连上（同网络才连）
     hole_points = []

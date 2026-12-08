@@ -39,6 +39,18 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "同一焊盘在 IPC-356 与 PCB 数据中的坐标相差超过 0.05mm，导出链路坐标不一致。",
         "hint": "检查封装原点、坐标单位（mil 与 mm 混用最常见）和导出器版本。"
     },
+    "ARTWORK_POUR_CONNECTED": {
+        "category": "artwork 物理连通",
+        "severity": "warn",
+        "meaning": "纯铜图元模型里网络分成多块，但这些焊盘四周被同一块铺铜包围（直连/花焊盘），属铺铜未进模型的建模边界。",
+        "hint": "在 EDA 里核对铺铜连通性与网络归属；若铺铜确实是同一块铜，则不是开路。"
+    },
+    "CPL_POSE_ORIGIN_MISMATCH": {
+        "category": "贴片（CPL）",
+        "severity": "info",
+        "meaning": "器件位姿属性的原点与焊盘几何中心相差超过 1mm，而 CPL 坐标与焊盘几何一致，属位姿源口径差，不是贴片文件写错。",
+        "hint": "以焊盘几何为准；如确认位姿属性原点设置异常，可在 EDA 里修正器件原点。"
+    },
     "ARTWORK_PAD_NO_COPPER": {
         "category": "artwork 物理连通",
         "severity": "error",

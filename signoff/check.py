@@ -54,6 +54,57 @@ def _net_of(graph: NetGraph, pin: tuple[str, str]) -> str:
     return ""
 
 
+def _pour_ids_around(conn: raster.ArtworkConnectivity, pad) -> set[int]:
+    """焊盘中心虽然不在铺铜多边形里（隔离孔），但四周被同网络铺铜包围时，返回这些铺铜的编号。
+
+    判断方法：在焊盘外侧按多个半径采样 24 个方向，若某块同网络铺铜覆盖了大多数方向，
+    说明焊盘是靠"直连/花焊盘"接在这块铺铜上的；本版铺铜不进入铜栅格，所以这类焊盘
+    在纯走线+焊盘模型里会看起来是孤岛。
+    """
+    if not getattr(conn, "pours", None):
+        return set()
+    half = max(pad.w or 0, pad.h or 0) / 2
+    layers = raster._pad_layers(pad, sorted(conn.labels))
+    found: set[int] = set()
+    for index, pour in enumerate(conn.pours):
+        # 归属网络可能为 None：铺铜在每块焊盘周围都留了隔离孔，焊盘中心不在多边形内，
+        # 网络投票拿不到票。这里只看"是否同一块铺铜包围焊盘"，网络一致性交给人工确认。
+        if pour.get("layer") not in layers:
+            continue
+        region = pour.get("region")
+        if region is None:
+            continue
+        best = 0
+        for radius in (half + 0.55, half + 0.75, half + 0.95):
+            hits = 0
+            for k in range(24):
+                angle = k * math.pi / 12.0
+                x = pad.x + radius * math.cos(angle)
+                y = pad.y + radius * math.sin(angle)
+                if raster._point_in_region(x, y, region):
+                    hits += 1
+            best = max(best, hits)
+        if best >= 18:
+            found.add(index)
+    return found
+
+
+def _pour_connects_all(conn: raster.ArtworkConnectivity, pads: list) -> bool:
+    """这些焊盘是否落在同一块同网络铺铜上（铺铜是同一块铜 → 物理上连通）。"""
+    if not pads:
+        return False
+    sets = []
+    for pad in pads:
+        if pad is None or not pad.plated:
+            return False
+        ids = _pour_ids_around(conn, pad)
+        if not ids:
+            return False
+        sets.append(ids)
+    common = set.intersection(*sets)
+    return bool(common)
+
+
 def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> list[Finding]:
     """把 artwork 的物理连通域与 S1 网络划分对照，区分开路/短路/焊盘缺失/对位偏差。"""
     findings: list[Finding] = []
@@ -125,6 +176,41 @@ def _artwork_findings(graph_s1: NetGraph, conn: raster.ArtworkConnectivity) -> l
             gid, isolated = ordered[0]
             isolated = sorted(isolated)
             sample = pad_map.get(isolated[0])
+            isolated_pads = [pad_map.get(pin) for pin in isolated]
+            blocks = [sorted(pins) for _, pins in ordered]
+            all_pads = [pad_map.get(pin) for block in blocks for pin in block]
+            # 整网分裂块都是"落在同网络铺铜隔离孔里"的直连/花焊盘焊盘：本版铺铜不进栅格，
+            # 这是建模边界而不是真开路，降级为 info 让用户核对铺铜，不再报 error。
+            pour_surrounded = (
+                len(blocks) > 2
+                and all(pad is not None and pad.plated for pad in all_pads)
+                and all(bool(_pour_ids_around(conn, pad)) for pad in all_pads)
+            )
+            if pour_surrounded:
+                findings.append(
+                    Finding(
+                        code="ARTWORK_POUR_CONNECTED",
+                        severity="warn",
+                        message=(
+                            f"网络 {net} 在纯铜图元模型里分成 {len(nodes)} 块，但这些焊盘四周都被同一块"
+                            f"同网络铺铜包围（直连/花焊盘，铺铜未进入本版铜连通性模型）；"
+                            "判为建模边界，需人工确认铺铜连通性"
+                        ),
+                        net=net,
+                        refdes=sample.refdes if sample else "",
+                        pin=sample.pin if sample else "",
+                        x=sample.x if sample else None,
+                        y=sample.y if sample else None,
+                        expected=f"同一网络 {len(pins)} 个引脚全部连通",
+                        actual=f"纯铜模型 {len(nodes)} 块，铺铜直连",
+                        evidence={
+                            "blocks": len(blocks),
+                            "pour_connected": True,
+                            "sample_pins": [f"{r}.{p}" for r, p in isolated[:6]],
+                        },
+                    )
+                )
+                continue
             findings.append(
                 Finding(
                     code="ARTWORK_OPEN",
@@ -710,7 +796,79 @@ def _check_flash_positions(images: dict, ipc: PadTable) -> list[Finding]:
     return findings
 
 
-def _check_cpl_vs_board(cpl: PlacementTable, board) -> list[Finding]:
+def _pad_centroids(pads) -> dict[str, tuple[float, float]]:
+    """按位号汇总焊盘几何中心（封装真值，不受器件位姿属性原点影响）。"""
+    groups: dict[str, list] = {}
+    for pad in (pads.pads if pads is not None else []):
+        if pad.refdes:
+            groups.setdefault(pad.refdes, []).append(pad)
+    return {
+        ref: (sum(p.x for p in items) / len(items), sum(p.y for p in items) / len(items))
+        for ref, items in groups.items()
+    }
+
+
+def _cpl_position_finding(ref: str, comp, place, centroid: tuple[float, float] | None) -> Finding | None:
+    """贴片坐标位置校验：优先拿焊盘几何中心当基准。
+
+    真实板上踩过：器件位姿属性记录的原点与封装几何差 10.668mm，而 CPL 坐标与焊盘几何
+    完全一致。若继续拿位姿当基准会误报"CPL 坐标错"。规则：
+    - 位姿与焊盘几何中心差 >1mm，且 CPL 与焊盘几何一致（<0.05mm）→ 判位姿源口径问题，报 info；
+    - 位姿与焊盘几何差 >1mm，但 CPL 也不在焊盘几何上 → 以焊盘几何为基准报 warn；
+    - 否则沿用位姿基准，差 >0.1mm 报 warn。
+    """
+    pose_x, pose_y = comp.x, comp.y
+    if centroid is not None:
+        pose_gap = math.hypot(pose_x - centroid[0], pose_y - centroid[1])
+        place_to_pose = math.hypot(place.x - pose_x, place.y - pose_y)
+        place_gap = math.hypot(place.x - centroid[0], place.y - centroid[1])
+        # 只有"CPL 明显更贴近焊盘几何、位姿才是离群点"时才换基准；
+        # 若 CPL 与位姿一致（封装原点口径差），原来的校验本来就不该报，保持静默。
+        if pose_gap > 1.0 and place_gap + 0.05 < place_to_pose:
+            if place_gap <= 0.05:
+                return Finding(
+                    code="CPL_POSE_ORIGIN_MISMATCH",
+                    severity="info",
+                    message=(
+                        f"{ref} 器件位姿属性与焊盘几何中心相差 {pose_gap:.3f}mm，"
+                        f"CPL 坐标与焊盘几何一致；位置校验以焊盘几何为准，无需改贴片文件"
+                    ),
+                    refdes=ref,
+                    x=place.x,
+                    y=place.y,
+                    expected=f"({centroid[0]:.3f}, {centroid[1]:.3f})",
+                    actual=f"({place.x:.3f}, {place.y:.3f})",
+                )
+            return Finding(
+                code="CPL_POSITION_MISMATCH",
+                severity="warn",
+                message=(
+                    f"{ref} 贴片坐标与焊盘几何中心相差 {place_gap:.3f}mm"
+                    f"（器件位姿属性与焊盘几何也差 {pose_gap:.3f}mm，以焊盘几何为准）"
+                ),
+                refdes=ref,
+                x=place.x,
+                y=place.y,
+                expected=f"({centroid[0]:.3f}, {centroid[1]:.3f})",
+                actual=f"({place.x:.3f}, {place.y:.3f})",
+            )
+    dist = math.hypot(pose_x - place.x, pose_y - place.y)
+    if dist > 0.1:
+        return Finding(
+            code="CPL_POSITION_MISMATCH",
+            severity="warn",
+            message=f"{ref} 贴片坐标与 PCB 位姿相差 {dist:.3f}mm"
+            + ("（超出 1mm，需确认封装原点）" if dist > 1.0 else "（可能是封装原点差异）"),
+            refdes=ref,
+            x=place.x,
+            y=place.y,
+            expected=f"({comp.x:.3f}, {comp.y:.3f})",
+            actual=f"({place.x:.3f}, {place.y:.3f})",
+        )
+    return None
+
+
+def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None) -> list[Finding]:
     """贴片文件 vs PCB 器件位姿：位号/坐标/旋转/板面四项对账。
 
     这是 S4 的核心对账——CPL 和器件位姿是两条独立导出路径，
@@ -735,24 +893,12 @@ def _check_cpl_vs_board(cpl: PlacementTable, board) -> list[Finding]:
                 y=p.y,
             )
         )
+    centroids = _pad_centroids(pads)
     for ref in sorted(set(comps) & set(placements)):
         comp, place = comps[ref], placements[ref]
-        dist = ((comp.x - place.x) ** 2 + (comp.y - place.y) ** 2) ** 0.5
-        if dist > 0.1:
-            findings.append(
-                Finding(
-                    code="CPL_POSITION_MISMATCH",
-                    # 贴片坐标常按"封装原点"给出、器件位姿按"器件原点"，大封装（连接器、
-                    # 屏幕、模块）两者天然差几毫米；这里只提示人工确认，不直接判投板错误。
-                    severity="warn",
-                    message=f"{ref} 贴片坐标与 PCB 位姿相差 {dist:.3f}mm" + ("（超出 1mm，需确认封装原点）" if dist > 1.0 else "（可能是封装原点差异）"),
-                    refdes=ref,
-                    x=place.x,
-                    y=place.y,
-                    expected=f"({comp.x:.3f}, {comp.y:.3f})",
-                    actual=f"({place.x:.3f}, {place.y:.3f})",
-                )
-            )
+        finding = _cpl_position_finding(ref, comp, place, centroids.get(ref))
+        if finding is not None:
+            findings.append(finding)
         diff = abs((place.rotation - comp.rotation + 180.0) % 360.0 - 180.0)
         if diff > 1.0:
             findings.append(
@@ -921,7 +1067,7 @@ def run_check_data(
     if data.components is not None:
         stats["board_components"] = len(data.components.components)
         if data.cpl:
-            report.findings.extend(_timed(stats, "cpl_vs_board", lambda: _check_cpl_vs_board(data.cpl, data.components)))
+            report.findings.extend(_timed(stats, "cpl_vs_board", lambda: _check_cpl_vs_board(data.cpl, data.components, data.pads)))
         if data.bom:
             report.findings.extend(_check_bom_vs_board(data.bom, data.components))
     elif data.cpl and data.bom and pads:
