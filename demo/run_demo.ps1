@@ -55,7 +55,7 @@ Write-Step 1 "能力总览：四条子命令"
 Write-Host "collect    从嘉立创EDA工程一键导出制造包（Gerber/钻孔/CPL/BOM/IPC-356/叠层/网表）"
 Write-Host "check      对工程或制造包做三源同构签核，输出 json/md/html/png"
 Write-Host "selftest   用仓库内置真实样本离线跑一遍"
-Write-Host "benchmark  缺陷注入基准：36 个单点变异体，统计召回与耗时"
+Write-Host "benchmark  缺陷注入基准：40 个单点变异体，统计召回与耗时"
 & $py -m signoff --help
 Wait-Key
 

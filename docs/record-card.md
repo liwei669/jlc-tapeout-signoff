@@ -25,7 +25,7 @@
 | 0:25 | `python -m signoff collect C:\boards\CH224K-PD-多快充协议诱骗模块.eprj3 --out out\signoff` | `"original_unchanged": "True"`、`"warnings": []`、`制造包：...\package`、`清单：...\manifest.json` | 一条命令完成导出：先复制工程副本，再逐个调用官方扩展 API，一个产物一次调用，失败只重试这一步；前后各做一次哈希，原工程零改动。 | 超时或报错：停三秒说「导出是外部依赖，会超时」，改跑 `demo\run_demo.ps1 -Offline`，后面镜头用内置快照。 |
 | 1:35 | `python -m signoff check "out\signoff\CH224K-PD-多快充协议诱骗模块-<时间>\package"` | `工程：ch224k`、`结论：PASS  无问题`、`json:`、`md:`、`html:`、`png:`、`pdf:` | 好板必须干净。三源按器件端点拓扑判等：两极元件不看脚号，网络名字不同也不算差异。证据图里绿圈是焊盘上有铜，红环才是问题，这张图给硬件工程师定位用。 | 结论不是 PASS：换回内置快照 `python -m signoff check signoff/fixtures/ch224k`，口播「用仓库内置同板快照」。 |
 | 2:25 | `python demo\mutants_demo.py` | `可用变异体：40 个`、`结论：FAIL   blocker=1`、`[blocker] ARTWORK_SHORT`、`结论：FAIL   error=53 warn=102`、`结论：FAIL   error=2`、`结论：FAIL   error=1`、4 次 `命中：是` | 往内存里的图元注入四类典型缺陷：桥连、整层偏 0.2mm、漏一个焊盘闪光、CPL 转 180 度。不改工程、不改制造包，跑完立刻还原；命中判定是出现该类型允许的代码，不是随便报一条。 | 某条变成 PASS：不解释、不重跑，按实际输出讲，再切 `docs\benchmark.md` 的 40/40 说明整体召回。 |
-| 3:30 | `python -m signoff benchmark --out out\benchmark` | `干净板：PASS  问题 0 条  error/blocker 0 条`、`变异体：40  命中 40  召回 100.0%`、`  layer_shift      8/8  100%`、`  short_bridge     4/4  100%` | 单个例子不算证据，所以有缺陷注入基准：40 个单点变异体，覆盖 15 种缺陷类型，召回 100%，干净板 0 误报。 | 命中数少于 40：如实念屏幕数字，说「这条我复跑确认」，不编原因。 |
+| 3:30 | `python -m signoff benchmark --out out\benchmark` | `干净板：PASS  问题 0 条  error/blocker 0 条`、`变异体：40  命中 40  召回 100.0%`（耗时不念固定值，以屏幕为准）、`  layer_shift      8/8  100%`、`  short_bridge     4/4  100%` | 单个例子不算证据，所以有缺陷注入基准：40 个单点变异体，覆盖 15 种缺陷类型，召回 100%，干净板 0 误报。 | 命中数少于 40：如实念屏幕数字，说「这条我复跑确认」，不编原因。 |
 | 4:05 | `python -m signoff check "out\signoff\多层控制板-<时间>\package"` | `结论：PASS_WITH_WARNINGS  info=1 warn=4`、`[warn   ] IPC_COVERAGE_PARTIAL`、`76.9%`、`[warn   ] CPL_POSITION_MISMATCH        LCD1.` | 同一套命令对另一块真实板给出判定：43 网络、158 焊盘，结论是有条件通过。它的 IPC-356 只覆盖 76.9% 的引脚，工具只对交集负责并写进报告；3 条 CPL 坐标差是封装原点口径差，按提示不判错。 | 找不到包：先 `Get-ChildItem out\signoff` 看清实际目录名再粘贴；还没有就跳过换板，直接进 4:35。 |
 | 4:35 | 不敲命令，切窗口：`docs\benchmark.md` → `index.html` → `board.png` | `layer_shift_top_+0.20_+0.00` 明细行、`index.html` 顶部的 verdict 与输入哈希表、`board.png` 上的绿圈与红环 | 每条变异体都有名字、期望代码、命中代码、耗时；HTML 报告给结论、规模、逐条问题、输入哈希，还有「模型与置信度」面板（分辨率/连通块/孔跨网络采样/门控原因）；PNG 给板面定位。 | HTML 加载慢：先讲 `report.md` 顶部结论，再切图。 |
 | 4:50 | 不敲命令，停住不动 | `report.md` 底部边界说明（`短路/开路判定基于铜几何与钻孔`）、`README.md` 第 7 节已知限制 | 它只看铜层连通性，不做阻抗、线宽、间距规则；旋转校验依赖 components.json；0.05mm 栅格会漏更细的颈；铺铜/平面层建模在部分板上不适用，命中门控只给提示、不下结论；三块 2 层真实板一块干净通过、两块有条件通过，另外十块多层样例板是 9 块有条件通过、1 块源侧差异。 | 时间不够：只念三句——范围是铜层连通性、门控时不下结论、样本是三块真实板。 |
@@ -82,8 +82,8 @@ pdf: ...\signoff.pdf
 
 ```text
 基准样本：...\signoff\fixtures\ch224k
-干净板：PASS  问题 0 条  error/blocker 0 条  197 ms
-变异体：40  命中 40  召回 100.0%  平均 96 ms
+干净板：PASS  问题 0 条  error/blocker 0 条  <耗时> ms
+变异体：40  命中 40  召回 100.0%  平均 <耗时> ms
   bom_drop         1/1  100%
   cpl_drop         1/1  100%
   layer_shift      8/8  100%
