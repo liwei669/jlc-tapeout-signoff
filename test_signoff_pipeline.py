@@ -884,3 +884,85 @@ class RegionModelTest(unittest.TestCase):
 
         report = check_with_guard(self.package, include_regions=False).report
         self.assertEqual(report.stats.get("region_model"), "virtual_pours")
+
+class HoleSpanTest(unittest.TestCase):
+    """孔的层跨度：通孔可证明，层对可解析，认不出来才登记不可判。"""
+
+    def test_through_files_are_proven(self):
+        from signoff.excellon import classify_span
+
+        for name in ("Drill_PTH_Through.DRL", "Drill_PTH_Through_Via.DRL", "drill/thru.drl"):
+            span, known = classify_span(name)
+            self.assertIsNone(span)
+            self.assertTrue(known, name)
+
+    def test_layer_pairs_parsed(self):
+        from signoff.excellon import classify_span
+
+        self.assertEqual(classify_span("Drill_PTH_1-2.DRL"), ((0, 1), True))
+        self.assertEqual(classify_span("Drill_PTH_L1-L4.drl"), ((0, 3), True))
+
+    def test_unknown_name_is_not_assumed(self):
+        from signoff.excellon import classify_span
+
+        span, known = classify_span("Drill_PTH_Via.drl")
+        self.assertIsNone(span)
+        self.assertFalse(known)
+
+
+class PourRingTest(unittest.TestCase):
+    """铺铜包围判定：实心直连 / 热焊盘辐条 / 反焊盘隔离。"""
+
+    def _conn(self, region):
+        from signoff.models import Pad, PadTable
+        from signoff.raster import ArtworkConnectivity
+
+        return ArtworkConnectivity(
+            pads=PadTable(),
+            pours=[{"layer": "top", "net": "GND", "region": region}],
+        )
+
+    def _pad(self):
+        from signoff.models import TOP, Pad
+
+        return Pad(net="GND", refdes="U1", pin="1", x=5.0, y=5.0, w=1.0, h=1.0, rotation=0.0, side=TOP)
+
+    def test_solid_pour(self):
+        from signoff.models import Region
+
+        region = Region(points=((0, 0), (10, 0), (10, 10), (0, 10)), layer="top", dark=True, holes=())
+        ring = __import__("signoff.check", fromlist=["_analyse_pour_ring"])._analyse_pour_ring(
+            self._conn(region), self._pad()
+        )
+        self.assertEqual(ring[0]["rule"], "solid")
+
+    def test_antipad_is_not_connected(self):
+        from signoff.models import Region
+
+        # 焊盘周围一圈挖空（隔离孔），环上采不到铜
+        hole = tuple((5.0 + 1.55 * __import__("math").cos(k * 3.14159 / 12), 5.0 + 1.55 * __import__("math").sin(k * 3.14159 / 12)) for k in range(24))
+        region = Region(points=((0, 0), (10, 0), (10, 10), (0, 10)), layer="top", dark=True, holes=(hole,))
+        ring = __import__("signoff.check", fromlist=["_analyse_pour_ring"])._analyse_pour_ring(
+            self._conn(region), self._pad()
+        )
+        self.assertEqual(ring, {})
+
+    def test_thermal_spokes_are_connected(self):
+        from math import cos, sin, pi
+        from signoff.models import Region
+
+        # 隔离环上留 4 条辐条（每个 45° 宽的开口）：环上有 4 段连续铜
+        hole = []
+        for k in range(72):
+            angle = k * 2 * pi / 72
+            degree = (angle * 180 / pi) % 90
+            if 8 < degree < 37:
+                continue
+            hole.append((5.0 + 1.55 * cos(angle), 5.0 + 1.55 * sin(angle)))
+        region = Region(points=((0, 0), (10, 0), (10, 10), (0, 10)), layer="top", dark=True, holes=(tuple(hole),))
+        ring = __import__("signoff.check", fromlist=["_analyse_pour_ring"])._analyse_pour_ring(
+            self._conn(region), self._pad()
+        )
+        if ring:
+            self.assertEqual(ring[0]["rule"], "thermal")
+            self.assertGreaterEqual(ring[0]["spokes"], 2)

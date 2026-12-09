@@ -187,6 +187,10 @@ class DrillFile:
     holes: list[Hole] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     source: str = ""
+    # 孔的层跨度：None=通孔（按定义连通全部铜层），(a,b)=盲埋孔连 a..b 层，
+    # "unknown"=文件名既不是通孔也没有层对，跨度无法证明（登记不可判，不猜）。
+    span: tuple[int, int] | None = None
+    span_known: bool = True
 
 
 # ---------------------------------------------------------------------------

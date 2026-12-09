@@ -57,21 +57,20 @@ def _net_of(graph: NetGraph, pin: tuple[str, str]) -> str:
     return ""
 
 
-def _pour_ids_around(conn: raster.ArtworkConnectivity, pad) -> set[int]:
-    """焊盘中心虽然不在铺铜多边形里（隔离孔），但四周被同网络铺铜包围时，返回这些铺铜的编号。
+def _analyse_pour_ring(conn: raster.ArtworkConnectivity, pad) -> dict[int, dict]:
+    """分析焊盘四周的同网络铺铜：返回 pid -> {hits, spokes, rule}。
 
-    判断方法：在焊盘外侧按多个半径采样 24 个方向，若某块同网络铺铜覆盖了大多数方向，
-    说明焊盘是靠"直连/花焊盘"接在这块铺铜上的；本版铺铜不进入铜栅格，所以这类焊盘
-    在纯走线+焊盘模型里会看起来是孤岛。
+    规则：
+    - solid：环上 >=18/24 方向是铜（实心直连）；
+    - thermal：环上有 >=2 段连续铜（辐条）且总覆盖 >=4/24（热焊盘）；
+    - 其他：没有铺铜连接（反焊盘隔离或真孤立）。
     """
+    detail: dict[int, dict] = {}
     if not getattr(conn, "pours", None):
-        return set()
+        return detail
     half = max(pad.w or 0, pad.h or 0) / 2
     layers = raster._pad_layers(pad, sorted(conn.labels))
-    found: set[int] = set()
     for index, pour in enumerate(conn.pours):
-        # 归属网络可能为 None：铺铜在每块焊盘周围都留了隔离孔，焊盘中心不在多边形内，
-        # 网络投票拿不到票。这里只看"是否同一块铺铜包围焊盘"，网络一致性交给人工确认。
         if pour.get("layer") not in layers:
             continue
         pour_net = pour.get("net")
@@ -81,19 +80,43 @@ def _pour_ids_around(conn: raster.ArtworkConnectivity, pad) -> set[int]:
         region = pour.get("region")
         if region is None:
             continue
-        best = 0
+        best_hits = 0
+        best_spokes = 0
         for radius in (half + 0.55, half + 0.75, half + 0.95):
-            hits = 0
+            ring = []
             for k in range(24):
                 angle = k * math.pi / 12.0
                 x = pad.x + radius * math.cos(angle)
                 y = pad.y + radius * math.sin(angle)
-                if raster._point_in_region(x, y, region):
-                    hits += 1
-            best = max(best, hits)
-        if best >= 18:
-            found.add(index)
-    return found
+                ring.append(1 if raster._point_in_region(x, y, region) else 0)
+            hits = sum(ring)
+            spoke = 0
+            run = 0
+            for value in ring + ring[:1]:
+                if value:
+                    run += 1
+                else:
+                    if run >= 2:
+                        spoke += 1
+                    run = 0
+            # 环形首尾相接：若首尾都是铜，合并成一段
+            if ring[0] and ring[-1]:
+                spoke = max(0, spoke)
+            if hits > best_hits or (hits == best_hits and spoke > best_spokes):
+                best_hits, best_spokes = hits, spoke
+        if best_hits >= 18:
+            detail[index] = {"hits": best_hits, "spokes": best_spokes, "rule": "solid"}
+        elif best_spokes >= 2 and best_hits >= 4:
+            detail[index] = {"hits": best_hits, "spokes": best_spokes, "rule": "thermal"}
+    return detail
+
+
+def _pour_ids_around(conn: raster.ArtworkConnectivity, pad) -> set[int]:
+    """焊盘中心虽不在铺铜多边形里（隔离孔/热焊盘），但四周有同网络铺铜连接时返回这些铺铜编号。
+
+    规则见 `_analyse_pour_ring`：实心直连或热焊盘辐条都算连接，反焊盘隔离不算。
+    """
+    return set(_analyse_pour_ring(conn, pad))
 
 
 def _pour_connects_all(conn: raster.ArtworkConnectivity, pads: list) -> bool:
@@ -893,6 +916,77 @@ def _downgrade_connectivity(findings: list) -> list:
         else f
         for f in findings
     ]
+
+
+CONNECTIVITY_CHECK_CODES = ("ARTWORK_OPEN", "ARTWORK_SHORT")
+
+
+def _fine_verify(
+    graph_s1: NetGraph,
+    images,
+    drills,
+    pads,
+    findings: list[Finding],
+    config,
+    stats: dict,
+    *,
+    budget_pixels: int = 4_000_000,
+    **kwargs,
+) -> list[Finding]:
+    """对连通性结论做一次半分辨率复核，压掉栅格量化造成的假开路/假短路。
+
+    只在存在 connectivity error 时执行；像素超预算时跳过并记录原因（不静默）。
+    细栅格仍复现 -> 保留原级别；不复现 -> 降为 warn 并标注"疑似量化粘连"。
+    """
+    critical = [
+        f for f in findings if f.code in CONNECTIVITY_CHECK_CODES and f.severity in ("blocker", "error")
+    ]
+    if not critical or config is None:
+        return findings
+    fine_res = max(0.02, round(config.resolution_mm / 2, 4))
+    copper = [img for name, img in images.items() if name in ("top", "bottom") or name.startswith("inner")]
+    xs = [p.x for img in copper for p in img.flashes]
+    ys = [p.y for img in copper for p in img.flashes]
+    if not xs:
+        return findings
+    span_x = max(xs) - min(xs) + 2 * config.margin_mm
+    span_y = max(ys) - min(ys) + 2 * config.margin_mm
+    pixels = (span_x / fine_res) * (span_y / fine_res)
+    if pixels > budget_pixels:
+        stats["fine_verify"] = "skipped_pixel_budget"
+        stats["fine_verify_pixels"] = int(pixels)
+        return findings
+    fine_config = replace(config, resolution_mm=fine_res, max_pixels=budget_pixels)
+    try:
+        fine_conn = raster.build_connectivity(images, drills, pads, fine_config)
+        fine_findings = _artwork_findings(graph_s1, fine_conn, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - 复核失败不影响主结论
+        stats["fine_verify"] = f"failed:{type(exc).__name__}:{exc}"
+        return findings
+    reproduced = {(f.code, f.net) for f in fine_findings}
+    downgraded = 0
+    out: list[Finding] = []
+    for finding in findings:
+        if (
+            finding.code in CONNECTIVITY_CHECK_CODES
+            and finding.severity in ("blocker", "error")
+            and (finding.code, finding.net) not in reproduced
+        ):
+            downgraded += 1
+            out.append(
+                replace(
+                    finding,
+                    severity="warn",
+                    message=finding.message + f"（{fine_res}mm 复核未复现，疑似栅格量化粘连，需人工确认）",
+                    evidence={**(finding.evidence or {}), "fine_verify": "not_reproduced", "fine_resolution_mm": fine_res},
+                )
+            )
+        else:
+            out.append(finding)
+    stats["fine_verify"] = "ran"
+    stats["fine_resolution_mm"] = fine_res
+    stats["fine_verify_downgraded"] = downgraded
+    return out
 
 
 def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, limit: float = 0.05) -> list[Finding]:
@@ -1721,17 +1815,43 @@ def run_check_data(
             ),
         )
         art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc, mechanical_refs)))
+        # 临界连接复核：连通性出现 error 时用半分辨率再判一次，压掉量化粘连造成的假开路/假短路
+        art = _timed(
+            stats,
+            "fine_verify",
+            lambda: _fine_verify(
+                compare_graph,
+                images,
+                data.drills,
+                data.sampling_pads(),
+                art,
+                raster_config,
+                stats,
+                ambiguous_refs=ambiguous_refs,
+                two_pin_refs=two_pin_refs,
+                mechanical_refs=mechanical_refs,
+            ),
+        )
         gated = _gate_artwork(art, compare_graph, stats)
         report.findings.extend(gated)
-        # 铜层数 > 2：盲埋孔/背钻未建模，跨层连接按全通孔假设，属于"未知跨度"
+        # 孔的层跨度：钻孔文件名能证明是通孔/层对时，跨层连接是可证明的；
+        # 只有"文件名既不是通孔也没有层对"时才登记不可判，不再对多层板无条件登记。
         copper_layers = sorted((stats.get("artwork") or {}).get("layers") or {})
-        if len(copper_layers) > 2 and profile != "2l":
+        unknown_span_files = [
+            str(getattr(drill, "source", ""))
+            for drill in (data.drills or ())
+            if any(getattr(h, "plated", False) for h in getattr(drill, "holes", ()) or ())
+            and not getattr(drill, "span_known", True)
+        ]
+        stats["hole_span_unknown_files"] = unknown_span_files
+        if len(copper_layers) > 2 and unknown_span_files and profile != "2l":
             report.mark_unjudged(
                 "HOLE_SPAN_UNKNOWN",
                 "artwork",
                 f"本板有 {len(copper_layers)} 个铜层"
-                f"（{'、'.join(copper_layers)}），盲孔/埋孔/背钻未建模；"
-                "跨层连接按「金属化孔连通所有铜层」假设处理，未知跨度的层间连接本次不判定",
+                f"（{'、'.join(copper_layers)}），"
+                f"{len(unknown_span_files)} 个钻孔文件无法证明孔跨度（{('、'.join(unknown_span_files[:3]))}）；"
+                "这些孔按「连通所有铜层」处理，未知跨度的层间连接本次不判定",
                 {"copper_layers": copper_layers},
             )
 

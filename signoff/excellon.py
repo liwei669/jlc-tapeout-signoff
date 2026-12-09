@@ -296,6 +296,29 @@ def _plated_from(name: str, text: str) -> bool:
     return True
 
 
+_SPAN_PAIR = re.compile(r"(?:L)?(\d{1,2})\s*[-_~to]+\s*(?:L)?(\d{1,2})", re.I)
+_THROUGH_HINTS = ("THROUGH", "THRU", "PTH_THROUGH", "VIA_THROUGH")
+
+
+def classify_span(name: str) -> tuple[tuple[int, int] | None, bool]:
+    """从钻孔文件名推断孔的层跨度。
+
+    返回 (span, known)：
+    - 通孔 -> (None, True)：按定义连通全部铜层，跨度可证明；
+    - 盲埋孔（文件名带层对，如 1-2 / L1-L4）-> ((a, b), True)；
+    - 认不出来 -> (None, False)：跨度未知，调用方应登记不可判。
+    """
+    upper = Path(name).name.upper()
+    match = _SPAN_PAIR.search(upper)
+    if match:
+        a, b = int(match.group(1)), int(match.group(2))
+        if a >= 1 and b >= a and b - a <= 32:
+            return (a - 1, b - 1), True
+    if any(hint in upper for hint in _THROUGH_HINTS):
+        return None, True
+    return None, False
+
+
 def load_drills_zip(path: str | Path) -> list[DrillFile]:
     """解析压缩包里的全部钻孔文件，按文件名排序返回。
 
@@ -314,7 +337,9 @@ def load_drills_zip(path: str | Path) -> list[DrillFile]:
             if Path(name).suffix.lower() not in DRILL_SUFFIXES:
                 continue
             text = zf.read(name).decode("utf-8", errors="replace")
-            out.append(
-                parse_excellon(text, plated=_plated_from(name, text), source=f"{p.name}/{name}")
-            )
+            drill = parse_excellon(text, plated=_plated_from(name, text), source=f"{p.name}/{name}")
+            span, known = classify_span(name)
+            drill.span = span
+            drill.span_known = known
+            out.append(drill)
     return out

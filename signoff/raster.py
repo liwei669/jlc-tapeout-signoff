@@ -861,16 +861,19 @@ def build_connectivity(
     }
     hole_index = 0
     for drill in drills:
+        # 层跨度：None=通孔（连通全部铜层）；(a,b)=盲埋孔只连 a..b 层
+        span = getattr(drill, "span", None)
+        span_layers = order if span is None else [name for name in order[span[0] : span[1] + 1]]
         for h in drill.holes:
             if not h.plated:
                 continue
             radius = max(tr.res, h.diameter / 4.0)
             hits = []
-            for name in order:
+            for name in span_layers:
                 lbl = _sample_label(rasters[name].labels, tr, h.x, h.y, radius)
                 if lbl > 0:
                     hits.append(node(name, lbl))
-            hole_pours = [pid for name in order for pid in hole_pours_by_layer[name][hole_index]]
+            hole_pours = [pid for name in span_layers for pid in hole_pours_by_layer[name][hole_index]]
             hole_index += 1
             # None 表示这块铺铜没有归到明确网络（例如平面层只盖了无网络焊盘），
             # 不能拿它当异网络来阻止同网络孔合并；只按已知网络判断。
