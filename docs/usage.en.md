@@ -23,7 +23,7 @@ pip install -r requirements.txt
 python -m signoff --version
 ```
 
-The last line should print `tapeout-signoff 0.14.0`. If dependency downloads stall, use a mirror:
+The last line should print `tapeout-signoff 0.15.0`. If dependency downloads stall, use a mirror:
 `pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple`.
 
 ## 2. Offline first run, no EDA needed (about 2 minutes)
@@ -190,7 +190,7 @@ Read access is limited to `--allowed-root`; write access to `--out-root`.
 signoff/            verdict logic (export, parsers, raster, topology, reports)
 signoff/js/         LCEDA extension scripts, one per artifact
 signoff_mcp.py      stdio MCP server
-test_signoff_*.py   217 offline unit tests
+test_signoff_*.py   221 offline unit tests
 tools/              repository self-audit (links, numbers, version, sanitisation)
 demo/               demo and recording-rehearsal scripts
 docs/               design, acceptance table, demo script, cue card, submission copy, evidence

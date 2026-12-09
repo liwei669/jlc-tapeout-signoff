@@ -105,6 +105,8 @@ class ArtworkConnectivity:
     pad_nodes: dict[tuple[str, str], list[int]] = field(default_factory=dict)
     # 焊盘铜面积覆盖率（0~1）与铜中心相对焊盘中心的偏移（mm）
     pad_coverage: dict[tuple[str, str], float] = field(default_factory=dict)
+    # 区域绘制焊盘（没有自己的闪光、铜靠 G36/G37 轮廓画出来）：覆盖率按铜像素算
+    pad_region_drawn: set[tuple[str, str]] = field(default_factory=set)
     pad_offset: dict[tuple[str, str], tuple[float, float]] = field(default_factory=dict)
     pad_offset_layer: dict[tuple[str, str], str] = field(default_factory=dict)
     pad_layer_geometry: dict[tuple[str, str], dict[str, tuple[float, float, float]]] = field(default_factory=dict)
@@ -548,6 +550,85 @@ class _FlashIndex:
         return best
 
 
+def _pad_sample_points(pad: Pad, hole_mm: float = 0.0) -> list[tuple[float, float]]:
+    """焊盘采样点：中心 + （带孔大焊盘时的）焊盘内环 8 点。
+
+    反馈实证 RA6E2 U1.2 这类带孔多边形焊盘：中心就是孔，只采中心必然判"没有铜"，
+    环上的铜却是完整的。只有"孔径 + 0.2mm 还塞得进焊盘短边"时才加环点，
+    避免小焊盘把邻居的铜采进来。
+    """
+    points = [(pad.x, pad.y)]
+    w = pad.w or 0.0
+    h = pad.h or 0.0
+    if w <= 0 or h <= 0:
+        return points
+    short = min(w, h)
+    if hole_mm <= 0 or short <= hole_mm + 0.2:
+        return points
+    radius = min(max(hole_mm / 2.0 + 0.08, 0.25 * short), 0.45 * short)
+    for index in range(8):
+        angle = math.pi * 2 * index / 8
+        points.append((pad.x + radius * math.cos(angle), pad.y + radius * math.sin(angle)))
+    return points
+
+
+def _pad_has_flash(pad: Pad, layers: list[str], indexes: dict[str, "_FlashIndex"]) -> bool:
+    """这个焊盘在它的层上有没有"自己的"焊盘闪光（D03）。"""
+    tol = max(0.3, 0.6 * min(pad.w or 0.0, pad.h or 0.0))
+    for name in layers:
+        index = indexes.get(name)
+        if index is not None and index.nearest(pad.x, pad.y, tol) is not None:
+            return True
+    return False
+
+
+def _pad_raster_coverage(
+    labels_by_layer: dict[str, "np.ndarray"],
+    tr: "Transform",
+    pad: Pad,
+    layers: list[str],
+    hole_mm: float = 0.0,
+) -> float:
+    """用栅格里的铜像素算焊盘区域的覆盖率（扣除孔内区域）。
+
+    区域绘制的焊盘没有闪光，"覆盖率 = 闪光面积 / 焊盘面积"不适用；
+    这里直接看焊盘包围盒里有多少像素是铜。孔内的像素不计入分母，
+    否则带孔焊盘永远只能到 60%~80%。
+    """
+    w = pad.w or 0.0
+    h = pad.h or 0.0
+    if w <= 0 or h <= 0 or not layers:
+        return 0.0
+    step = max(tr.res, min(w, h) / 9.0)
+    xs = []
+    x = pad.x - w / 2.0 + step / 2.0
+    while x < pad.x + w / 2.0:
+        xs.append(x)
+        x += step
+    ys = []
+    y = pad.y - h / 2.0 + step / 2.0
+    while y < pad.y + h / 2.0:
+        ys.append(y)
+        y += step
+    total = 0
+    copper = 0
+    hole_r = hole_mm / 2.0 if hole_mm > 0 else 0.0
+    for name in layers:
+        labels = labels_by_layer.get(name)
+        if labels is None:
+            continue
+        for px_mm in xs:
+            for py_mm in ys:
+                if hole_r and math.hypot(px_mm - pad.x, py_mm - pad.y) <= hole_r:
+                    continue
+                total += 1
+                col, row = tr.to_px(px_mm, py_mm)
+                cx, cy = int(round(col)), int(round(row))
+                if 0 <= cy < labels.shape[0] and 0 <= cx < labels.shape[1] and labels[cy, cx] > 0:
+                    copper += 1
+    return (copper / total) if total else 0.0
+
+
 def _pad_flash_geometry(
     images: dict[str, GerberImage],
     pad: Pad,
@@ -788,6 +869,21 @@ def build_connectivity(
     # 与旧几何实现 _pad_overlaps_region 的口径一致，但把 O(焊盘 × 铺铜 × 顶点)
     # 的点判定降成 O(铺铜数 × 自身面积)。
     pad_layers_cache = [_pad_layers(pad, order) for pad in pads.pads]
+    # 焊盘对应的孔径：带孔焊盘的中心是孔，采样要采到环上（反馈实证 RA6E2 U1.2）
+    all_holes = [hole for drill in drills for hole in (drill.holes or ())]
+    pad_hole_mm: dict[tuple[str, str], float] = {}
+    for pad in pads.pads:
+        best = None
+        for hole in all_holes:
+            if not getattr(hole, "plated", True):
+                continue
+            distance = math.hypot(hole.x - pad.x, hole.y - pad.y)
+            if distance > 0.25:
+                continue
+            if best is None or distance < best[0]:
+                best = (distance, hole.diameter)
+        if best is not None:
+            pad_hole_mm[pad.key] = best[1]
     step = max(tr.res, 0.05)
     pad_samples: list[list[tuple[float, float]]] = []
     for pad in pads.pads:
@@ -893,9 +989,16 @@ def build_connectivity(
     for pad_index, pad in enumerate(pads.pads):
         radius = cfg.pad_sample_radius_mm or max(0.08, min(pad.w, pad.h) / 4.0 if pad.w and pad.h else 0.08)
         layers = pad_layers_cache[pad_index]
+        hole_mm = pad_hole_mm.get(pad.key, 0.0)
+        sample_points = _pad_sample_points(pad, hole_mm)
         hits: list[int] = []
         for name in layers:
-            lbl = _sample_label(rasters[name].labels, tr, pad.x, pad.y, radius)
+            lbl = 0
+            # 中心优先；中心落在孔里（带孔焊盘）时再试环上的点
+            for sample_x, sample_y in sample_points:
+                lbl = _sample_label(rasters[name].labels, tr, sample_x, sample_y, radius)
+                if lbl > 0:
+                    break
             if lbl > 0:
                 hits.append(node(name, lbl))
         # 铺铜归属：焊盘与本网络铺铜重叠时，物理上就是连在一起的（热焊盘/连接筋），
@@ -935,6 +1038,24 @@ def build_connectivity(
             result.pad_coverage[pad.key] = round(cover, 3)
             result.pad_offset[pad.key] = (round(worst[2], 3), round(worst[3], 3))
             result.pad_offset_layer[pad.key] = worst[0]
+        # 没有自己的闪光、但焊盘区域里确实有铜：这是"区域绘制焊盘"（G36/G37 画的大焊盘、
+        # 带孔多边形焊盘），不能用闪光覆盖率判缺铜，也不能用最近闪光判偏移（那是别人的盘）。
+        if not _pad_has_flash(pad, layers, flash_indexes):
+            raster_cover = _pad_raster_coverage(
+                {name: rasters[name].labels for name in layers}, tr, pad, layers, hole_mm
+            )
+            # 判定为"区域绘制焊盘"要同时满足：够大或带孔（小焊盘的包围盒里可能有走线穿过，
+            # 覆盖率会虚高），且铜像素占比够高。否则仍按缺闪光判缺陷。
+            short_side = min(pad.w or 0.0, pad.h or 0.0)
+            region_like = hole_mm > 0 or short_side >= 1.0
+            if region_like and raster_cover >= 0.5:
+                result.pad_region_drawn.add(pad.key)
+                result.pad_coverage[pad.key] = round(raster_cover, 3)
+                result.pad_offset[pad.key] = (0.0, 0.0)
+                result.pad_offset_layer[pad.key] = layers[0] if layers else ""
+                result.pad_layer_geometry[pad.key] = {
+                    name: (round(raster_cover, 3), 0.0, 0.0) for name in layers
+                }
         result.pad_nodes[pad.key] = hits
         gid = uf.find(hits[0])
         result.pad_node[pad.key] = gid

@@ -294,4 +294,5 @@ class MultiBoardScopeTest(unittest.TestCase):
 
         source = inspect.getsource(check.run_check_data)
         index = source.index("MULTI_BOARD_PARTIAL")
-        assert 'severity="info"' in source[index : index + 200]
+        # 说明文字可能较长（含跨板网络统计），这里放宽窗口但只用于确认级别
+        assert 'severity="info"' in source[index : index + 800]

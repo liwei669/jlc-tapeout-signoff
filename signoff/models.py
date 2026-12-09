@@ -363,7 +363,14 @@ class Report:
         )
 
         # 3) 源侧对账
-        if stats.get("multi_board"):
+        subset = stats.get("s1_board_subset") or {}
+        if subset.get("nets_in_board"):
+            source_status = "通过"
+            source_detail = (
+                f"多 Board 工程按板裁剪：本板 {subset.get('nets_in_board')} 个网络已对账"
+                + (f"，{subset.get('cross_board_nets')} 个跨板网络不判" if subset.get("cross_board_nets") else "")
+            )
+        elif stats.get("multi_board"):
             source_status, source_detail = "未执行", "多 Board 工程只含一个 PCB，S1↔S2 按范围跳过"
         elif stats.get("s1_nets") and stats.get("pcb_pads"):
             source_status, source_detail = "通过", f"S1 {stats.get('s1_nets')} 网络 / S2 {stats.get('pcb_pads')} 焊盘"

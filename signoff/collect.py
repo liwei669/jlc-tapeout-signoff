@@ -356,12 +356,28 @@ def collect(
             "__WANT_BOARD__": (board or "").replace('"', ""),
             "__WANT_PCB__": (pcb or "").replace('"', ""),
         }
-        info = invoke(
-            cli_path,
-            session,
-            _render_js("00_open_pcb.js", package_dir, selector),
-            work_dir=work_dir,
-        )
+        try:
+            info = invoke(
+                cli_path,
+                session,
+                _render_js("00_open_pcb.js", package_dir, selector),
+                work_dir=work_dir,
+            )
+        except CollectError as exc:
+            # 打开文档与枚举 PCB 都是异步的：CURRENT_PCB_UNKNOWN / NO_PCB_FOUND
+            # 在大型多 Board 工程里会偶发（反馈实证 HelloWord 11 块板），重试一次通常就过。
+            message = str(exc)
+            if not (pcb or board) and ("CURRENT_PCB_UNKNOWN" in message or "NO_PCB_FOUND" in message):
+                result.warnings.append(f"选板首次失败（{message.strip()[:80]}），已自动重试一次")
+                time.sleep(2.0)
+                info = invoke(
+                    cli_path,
+                    session,
+                    _render_js("00_open_pcb.js", package_dir, selector),
+                    work_dir=work_dir,
+                )
+            else:
+                raise
         selector_error = info.get("error")
         if selector_error == "PCB_AMBIGUOUS" or selector_error == "BOARD_AMBIGUOUS":
             candidates = "、".join(info.get("candidates") or [])

@@ -63,7 +63,7 @@ installed. Only `signoff_collect` requires LCEDA Pro on the same machine.
 | --- | --- |
 | **The question it answers** | Does the board built from this fabrication package have the connectivity the design intends |
 | **Why not DRC / IPC-356** | Both live inside the EDA and are produced by the same exporter; this tool reconstructs physical copper connectivity from Gerber and drill data, so it can catch exporter mistakes independently |
-| **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 217 offline tests, 1.45–1.85 s for a full set of artifacts per board |
+| **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 221 offline tests, 1.45–1.85 s for a full set of artifacts per board |
 | **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
 | **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
 | **Interfaces** | Six CLI subcommands (collect / check / selftest / benchmark / batch / explain) plus a stdio MCP server with 5 tools (Claude Desktop / Cursor / VS Code) |
@@ -259,7 +259,7 @@ Sample: CH224K sink module (public reference design), a real LCEDA Pro project f
 | Verdict | PASS |
 | error / blocker / warn | 0 / 0 / 0 |
 | Two-source consistency | 0 endpoint-topology differences between S1 and S2; 100% (51/51) IPC-356 coverage of S2, with 0 netlist reconciliation differences and 0 coordinate discrepancies |
-| Core sign-off time | about 100–160 ms on repeat runs after indexing pad flashes and batching pour-point tests (previously 217–245 ms; varies with machine load) |
+| Core sign-off time | about 100–160 ms on repeat runs after indexing pad flashes and batching pour-point tests (previously 221–245 ms; varies with machine load) |
 | Full CLI time | 1.45–1.85 s (includes `board.png`, locator images and the one-page PDF sign-off sheet; depends on machine load) |
 
 The per-stage breakdown is written into `report.json` under `stats` (`artwork_ms`, `topology_s1_s2_ms`, `pad_positions_ms`, ...). Absolute timings depend on machine load; verdicts and recall do not change across runs.
@@ -322,7 +322,7 @@ Shifting the whole top copper layer by 0.20 mm simulates an exporter layer offse
 ```text
 结论：FAIL   error=53 warn=102
   [error  ] ARTWORK_PAD_POSITION       C1.2           @(8.35,4.78) 焊盘 C1.2 的 Gerber 闪光位置与 IPC 坐标相差 0.201mm（层偏/坐标导错）
-  [error  ] ARTWORK_PAD_POSITION       C1.1           @(9.75,4.78) 焊盘 C1.1 的 Gerber 闪光位置与 IPC 坐标相差 0.217mm（层偏/坐标导错）
+  [error  ] ARTWORK_PAD_POSITION       C1.1           @(9.75,4.78) 焊盘 C1.1 的 Gerber 闪光位置与 IPC 坐标相差 0.221mm（层偏/坐标导错）
 ```
 
 ### 5.6 Evidence image
@@ -375,7 +375,7 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
 | Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 40/40, recall 100%, 100% within each of the 15 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.45–1.85 s; core sign-off about 100–160 ms (varies with machine load) | Met |
-| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 217 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
+| At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 221 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real 2-layer boards (1 PASS, 2 PASS_WITH_WARNINGS) plus ten multilayer sample boards (4/6/8 layers; 9 PASS_WITH_WARNINGS, 1 source-side difference) were exported and judged | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |

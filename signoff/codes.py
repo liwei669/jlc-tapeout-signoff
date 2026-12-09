@@ -35,6 +35,40 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "PCB 焊盘数据（S2）里有这个引脚，原理图网表（S1）里没有。",
         "hint": "确认该焊盘是否被误当成器件引脚（测试点/定位孔），或 PCB 改版后原理图未同步。"
     },
+    "PAD_COORD_ANCHOR_SHIFT": {
+        "category": "焊盘与坐标",
+        "severity": "warn",
+        "meaning": "同一器件的全部焊盘在 IPC-356 与 PCB 数据里整体相差同一个向量，"
+        "更像两套导出用了不同的封装原点/锚点，而不是每个焊盘各自跑偏。",
+        "hint": "确认封装原点设置后重新导出 IPC-356 与 pads.json；不要按逐脚差异逐个改封装。"
+    },
+    "PAD_COORD_BOARD_OFFSET": {
+        "category": "焊盘与坐标",
+        "severity": "warn",
+        "meaning": "大量焊盘在 IPC-356 与 PCB 数据里整体相差同一个向量，通常是拼板/坐标系基准不同。",
+        "hint": "核对两套导出用的是板坐标还是拼板坐标，统一基准后重导。"
+    },
+    "CPL_BOARD_OFFSET": {
+        "category": "贴片（CPL）",
+        "severity": "warn",
+        "meaning": "贴片坐标相对 PCB 器件位姿整体平移同一个向量（常见于拼板/板框原点不同），"
+        "不是逐个器件贴错。",
+        "hint": "确认 CPL 用的是单板原点还是拼板原点，按单板原点重导即可。"
+    },
+    "ARTWORK_PAD_REGION_DRAWN": {
+        "category": "artwork 物理连通",
+        "severity": "info",
+        "meaning": "这些焊盘用区域轮廓绘制（没有独立闪光），覆盖率按铜像素计算，"
+        "不参与闪光位置/偏移判定；需要人工确认铜环完整。",
+        "hint": "在 Gerber 查看器确认这些焊盘的铜环/孔位；如需逐焊盘核位置，用 3D 或 CAM 工具核对。"
+    },
+    "MULTI_BOARD_CROSS_NET": {
+        "category": "服务",
+        "severity": "info",
+        "meaning": "多 Board 工程里跨到其它 Board 的网络，本包只有其中一个 PCB，这些网络的"
+        "S1↔S2 结论本次不判定。",
+        "hint": "把其它 Board 的 PCB 也导出并分别签核，或提供包含全部 PCB 的工程。"
+    },
     "PAD_COORD_MISMATCH": {
         "category": "焊盘与坐标",
         "severity": "error",

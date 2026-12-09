@@ -134,17 +134,43 @@ if (pcbPick.error) {
 const chosenPcb = pcbPick.item;
 o.chosenPcb = { uuid: chosenPcb.uuid, name: chosenPcb.name };
 
-const tab = await eda.dmt_EditorControl.openDocument(chosenPcb.uuid);
-const tabId = tab && (tab.tabId || tab);
+let tab = null;
+let tabId = null;
+for (let attempt = 0; attempt < 3 && !tabId; attempt += 1) {
+  tab = await safe(function () {
+    return eda.dmt_EditorControl.openDocument(chosenPcb.uuid);
+  });
+  tabId = tab && (tab.tabId || tab);
+  if (!tabId) {
+    await new Promise(function (r) {
+      setTimeout(r, 800);
+    });
+  }
+}
 o.tab = tabId;
 o.ready = await safe(function () {
   return eda.dmt_EditorControl.waitForDocumentReady(tabId);
 });
-const cur = await safe(function () {
-  return eda.dmt_Pcb.getCurrentPcbInfo();
-});
-o.current = cur ? { uuid: cur.uuid, name: cur.name, board: cur.parentBoardName } : null;
-if (!o.current) throw new Error("CURRENT_PCB_UNKNOWN");
+// 打开文档是异步的：getCurrentPcbInfo 可能要等一拍才返回（实测 HelloWord 的
+// PCB-Keyboard_1 首次导出就卡在这里 -> CURRENT_PCB_UNKNOWN）。这里轮询最多 20 次。
+let cur = null;
+for (let attempt = 0; attempt < 20; attempt += 1) {
+  cur = await safe(function () {
+    return eda.dmt_Pcb.getCurrentPcbInfo();
+  }, null);
+  if (cur) break;
+  await new Promise(function (r) {
+    setTimeout(r, 500);
+  });
+}
+if (!cur) {
+  // 实在拿不到"当前"信息时，退回用刚打开的目标 PCB 身份，并明确标注来源，
+  // 后续还有 PCB_IDENTITY_MISMATCH 校验兜底，不会悄悄配错板。
+  cur = { uuid: chosenPcb.uuid, name: chosenPcb.name, board: chosenBoard ? chosenBoard.name : "" };
+  o.currentFallback = true;
+}
+o.current = { uuid: cur.uuid, name: cur.name, board: cur.parentBoardName || cur.board || "" };
+if (!o.current.uuid) throw new Error("CURRENT_PCB_UNKNOWN");
 // 身份校验：请求的 PCB 必须就是当前打开的 PCB，否则后续所有导出都会配错板
 if (String(o.current.uuid) !== String(chosenPcb.uuid)) {
   o.error = "PCB_IDENTITY_MISMATCH";

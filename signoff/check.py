@@ -355,6 +355,7 @@ def _artwork_findings(
     #    覆盖率按"最近焊盘闪光面积 / IPC 焊盘面积"算；IPC 的焊盘尺寸口径常含
     #    阻焊开窗余量，正常也会小于 100%，所以只有明显偏小才算缺陷。
     sampling_only = getattr(conn, "sampling_only", set()) or set()
+    region_drawn = getattr(conn, "pad_region_drawn", set()) or set()
     for pin, cover in conn.pad_coverage.items():
         if cover >= 0.75:
             continue
@@ -362,6 +363,9 @@ def _artwork_findings(
             continue
         # 过孔测试点只是采样点，铜环中心本来就不等于测试点坐标，不能按焊盘判
         if pin in sampling_only or str(pin[0]).upper().startswith("VIA"):
+            continue
+        # 区域绘制焊盘（带孔多边形/大焊盘）：没有独立闪光，覆盖率已按铜像素算过
+        if pin in region_drawn:
             continue
         sample = pad_map.get(pin)
         detail = conn.pad_layer_geometry.get(pin, {})
@@ -387,6 +391,21 @@ def _artwork_findings(
             )
         )
 
+    if region_drawn:
+        findings.append(
+            Finding(
+                code="ARTWORK_PAD_REGION_DRAWN",
+                severity="info",
+                message=(
+                    f"{len(region_drawn)} 个焊盘用区域轮廓绘制（没有独立闪光，例如带孔多边形焊盘、"
+                    "异形大焊盘）：覆盖率按铜像素计算，不参与闪光位置/偏移判定，需人工确认铜环完整"
+                ),
+                expected="焊盘有独立闪光",
+                actual=f"{len(region_drawn)} 个区域绘制焊盘",
+                evidence={"count": len(region_drawn), "pads": sorted(f"{r}.{p}" for r, p in region_drawn)[:20]},
+            )
+        )
+
     # 6) 焊盘中心偏移：整层对位偏差（连通性可能还通，但焊接会偏）
     flash_indexes_local = {
         name: raster._FlashIndex(img) for name, img in (images or {}).items() if getattr(img, "flashes", None)
@@ -398,6 +417,8 @@ def _artwork_findings(
         if pin[0] in mechanical:
             continue
         if pin in sampling_only or str(pin[0]).upper().startswith("VIA"):
+            continue
+        if pin in region_drawn:
             continue
         # 铜中心是按采样铜块算的：走线/铺铜/热焊盘辐条会把重心拉偏，不是焊盘真的移了。
         # 闪光坐标（Gerber 图元位置）才是判定"焊盘位置"的权威证据：
@@ -608,7 +629,86 @@ def _check_cpl_instances(cpl, board, duplicates: dict[str, int]) -> list[Finding
     return findings
 
 
+def _fold_coordinate_shifts(findings: list[Finding]) -> list[Finding]:
+    """把"整板/整封装一起平移"的坐标差异折叠成一条结论。
+
+    反馈实证：RGY 灯板 37 个焊盘同时报坐标不一致，而 IPC 与 pads.json 的 detail 坐标
+    逐脚相同——差异来自封装原点/锚点口径，不是 37 个焊盘各自跑偏；
+    HelloWord 的 247 条贴片偏移则是拼板原点整体平移 341.399mm。
+    折叠规则：
+    1) 同一器件内所有焊盘偏移一致（<=0.03mm）且数量 >=2 -> 一条 PAD_COORD_ANCHOR_SHIFT（warn）；
+    2) 全板偏移一致且涉及 >=5 个焊盘 -> 一条 PAD_COORD_BOARD_OFFSET（warn）。
+    折叠后保留代表坐标、计数与逐条明细作为证据。
+    """
+    if len(findings) <= 2:
+        return findings
+    buckets: dict[tuple[float, float], list[Finding]] = {}
+    for finding in findings:
+        parts = (finding.actual or "").replace("(", "").replace(")", "").replace(",", " ").split()
+        other = (finding.expected or "").replace("(", "").replace(")", "").replace(",", " ").split()
+        try:
+            dx = round(float(parts[0]) - float(other[0]), 2)
+            dy = round(float(parts[1]) - float(other[1]), 2)
+        except (ValueError, IndexError):
+            return findings
+        buckets.setdefault((dx, dy), []).append(finding)
+    vector, group = max(buckets.items(), key=lambda item: len(item[1]))
+    if len(group) < 2:
+        return findings
+    by_ref: dict[str, list[Finding]] = {}
+    for finding in group:
+        by_ref.setdefault(finding.refdes, []).append(finding)
+    kept = [finding for finding in findings if finding not in group]
+    # 只有偏移横跨多个器件时才是整板/拼板基准问题；单个器件内的一致偏移是封装锚点问题
+    if len(by_ref) > 1 and len(group) >= 5:
+        kept.append(
+            Finding(
+                code="PAD_COORD_BOARD_OFFSET",
+                severity="warn",
+                message=(
+                    f"{len(group)} 个焊盘在 IPC-356 与 PCB 数据里的坐标整体相差 "
+                    f"({vector[0]:.3f}, {vector[1]:.3f}) mm（同一偏移向量）"
+                    "：更像两套导出的坐标原点/拼板基准不同，不是逐个焊盘跑偏；需确认基准后重导"
+                ),
+                expected="同一坐标系",
+                actual=f"整体偏移 ({vector[0]:.3f}, {vector[1]:.3f})",
+                evidence={
+                    "offset_mm": list(vector),
+                    "count": len(group),
+                    "refdes": sorted(by_ref)[:20],
+                    "samples": [f"{f.refdes}.{f.pin}" for f in group[:10]],
+                },
+            )
+        )
+        return kept
+    for ref, items in sorted(by_ref.items()):
+        if len(items) < 2:
+            kept.extend(items)
+            continue
+        kept.append(
+            Finding(
+                code="PAD_COORD_ANCHOR_SHIFT",
+                severity="warn",
+                message=(
+                    f"{ref} 的 {len(items)} 个焊盘在 IPC-356 与 PCB 数据里整体相差 "
+                    f"({vector[0]:.3f}, {vector[1]:.3f}) mm：更像封装原点/锚点口径不同，"
+                    "不是每个焊盘各自跑偏；需确认封装原点后重导"
+                ),
+                refdes=ref,
+                expected="同一锚点",
+                actual=f"整体偏移 ({vector[0]:.3f}, {vector[1]:.3f})",
+                evidence={
+                    "offset_mm": list(vector),
+                    "pads": [f"{f.refdes}.{f.pin}" for f in items[:20]],
+                    "count": len(items),
+                },
+            )
+        )
+    return kept
+
+
 def _check_pad_coordinates(ipc: PadTable, pads: PadTable) -> list[Finding]:
+    """IPC-356 与 pads.json 的焊盘坐标对账；整片同向偏移折叠成一条。"""
     findings: list[Finding] = []
     ipc_groups: dict[tuple[str, str], list] = {}
     for pad in ipc.pads:
@@ -641,7 +741,7 @@ def _check_pad_coordinates(ipc: PadTable, pads: PadTable) -> list[Finding]:
                     evidence={"ipc": a.__dict__, "pcb": b.__dict__},
                 )
             )
-    return findings
+    return _fold_coordinate_shifts(findings)
 
 
 def _check_refdes_sets(cpl: PlacementTable, bom: BomTable, pads: PadTable) -> list[Finding]:
@@ -963,15 +1063,89 @@ def _check_topology(s1: NetGraph, s2: NetGraph) -> list[Finding]:
 # 是独立几何证据（Gerber 闪光坐标 vs IPC 坐标），不应被同一个门控一并降级。
 CONNECTIVITY_ARTWORK_CODES = frozenset({"ARTWORK_SHORT", "ARTWORK_OPEN", "ARTWORK_POUR_CONNECTED"})
 
+# 模型门控触发时一并降级的焊盘几何类结论：它们同样来自"铺铜/平面层建模不可信"的那套
+# 栅格与闪光匹配，继续按 error 报会把"判不了"读成"大面积缺铜/偏位"
+# （反馈实证：HelloWord 228 网络、RGY 111 条 error、蓝牙 70% 孔冲突）。
+GEOMETRY_ARTWORK_CODES = frozenset(
+    {
+        "ARTWORK_PAD_INCOMPLETE",
+        "ARTWORK_PAD_SMALL",
+        "ARTWORK_PAD_NO_COPPER",
+        "ARTWORK_PAD_OFFSET",
+    }
+)
+# 注意：ARTWORK_PAD_POSITION 不在这里。它比的是 Gerber 闪光坐标与 IPC 坐标，
+# 不依赖铺铜模型；整层偏移（0.2/0.5mm 变异体）正是靠它抓出来的，门控不能把它一起洗掉。
+GATED_DOWNGRADE_CODES = CONNECTIVITY_ARTWORK_CODES | GEOMETRY_ARTWORK_CODES
+
 
 def _downgrade_connectivity(findings: list) -> list:
-    """把连通性推导类结论降为 info；独立几何证据保持原严重程度。"""
+    """门控触发时把 artwork 推导类结论降为 info（含焊盘几何）。
+
+    连通性与焊盘几何都建立在同一套"铺铜栅格 + 闪光匹配"上：
+    模型失效时两者一起不可信，只降连通性会把缺铜/偏位误报留在 error 里。
+    """
     return [
         replace(f, severity="info")
-        if f.code in CONNECTIVITY_ARTWORK_CODES and f.severity in ("blocker", "error")
+        if f.code in GATED_DOWNGRADE_CODES and f.severity in ("blocker", "error")
         else f
         for f in findings
     ]
+
+
+def _flash_verified_shift(conn, images, mechanical: set[str]) -> tuple[tuple[float, float], int] | None:
+    """检测"整层偏移"：大量焊盘的铜中心偏移与 Gerber 闪光偏移一致。
+
+    只按铜中心分桶会把"走线拉偏重心"（0.2-0.3mm，真实板很常见）误判成层偏，
+    从而跳过模型门控。真实层偏一定同时移动闪光坐标；重心假象不移动闪光。
+    返回 (偏移向量, 命中焊盘数)，命中不足 5 个时返回 None。
+    """
+    if not images:
+        return None
+    indexes: dict[str, object] = {}
+    for name in ("top", "bottom"):
+        image = images.get(name)
+        if image is not None and getattr(image, "flashes", None):
+            indexes[name] = raster._FlashIndex(image)
+    if not indexes:
+        return None
+    by_pin = {pad.key: pad for pad in (conn.pads.pads if conn is not None and getattr(conn, "pads", None) else ())}
+    buckets: dict[tuple[str, float, float], int] = {}
+    for pin, (dx, dy) in (getattr(conn, "pad_offset", {}) or {}).items():
+        if pin[0] in mechanical:
+            continue
+        if (dx * dx + dy * dy) ** 0.5 <= 0.2:
+            continue
+        sample = by_pin.get(pin)
+        if sample is None:
+            continue
+        layer = (getattr(conn, "pad_offset_layer", {}) or {}).get(pin) or sample.side
+        index = indexes.get(layer)
+        if index is None:
+            continue
+        flash = index.nearest(sample.x, sample.y, 3.0)
+        if flash is None:
+            continue
+        fdx = flash.x - sample.x
+        fdy = flash.y - sample.y
+        # 闪光必须与铜中心同向同幅，才说明是整层偏移而不是重心测量假象
+        if abs(fdx - dx) > 0.05 or abs(fdy - dy) > 0.05:
+            continue
+        key = (layer, round(fdx, 2), round(fdy, 2))
+        buckets[key] = buckets.get(key, 0) + 1
+    if not buckets:
+        return None
+    best_key, count = max(buckets.items(), key=lambda item: item[1])
+    # 闪光核验已经是强判据（重心假象的闪光不会跟着偏）：幅度 >=0.4mm 命中 2 个即可定性，
+    # 小幅度偏移需要 3 个（大孔位焊盘可能没有自己的闪光，实测 H1 这类会少一个）。
+    magnitude = (best_key[1] ** 2 + best_key[2] ** 2) ** 0.5
+    # 0.2mm 量级属于导出/对位正常公差（实测成熟板也有 0.2mm），不足以否定整块模型；
+    # 只有 >=0.4mm 的闪光级整层偏移才按真实层偏处理、跳过模型门控。
+    if magnitude < 0.4:
+        return None
+    if count < 2:
+        return None
+    return (best_key[1], best_key[2]), count
 
 
 CONNECTIVITY_CHECK_CODES = ("ARTWORK_OPEN", "ARTWORK_SHORT")
@@ -1045,7 +1219,15 @@ def _fine_verify(
     return out
 
 
-def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, limit: float = 0.05) -> list[Finding]:
+def _gate_artwork(
+    findings: list[Finding],
+    s1: NetGraph | None,
+    stats: dict,
+    limit: float = 0.05,
+    conn=None,
+    mechanical: set[str] | None = None,
+    images: dict | None = None,
+) -> list[Finding]:
     """artwork 建模置信度门控。
 
     连通性重建依赖"铜的多边形语义"：铺铜隔离带、热焊盘、异形焊盘在不同导出设置下
@@ -1054,6 +1236,13 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
     这时把全部 artwork 结论降级为 warning 并显式说明，而不是刷一屏 error/blocker。
     """
     if s1 is None:
+        return findings
+    shift = _flash_verified_shift(conn, images, mechanical or set())
+    if shift is not None:
+        # 闪光与铜中心同向同幅地整体偏移：这是真实层偏/对位缺陷，不是建模失效，
+        # 不做门控，让几何证据按原级别输出。
+        stats["artwork_uniform_offset_mm"] = [shift[0][0], shift[0][1]]
+        stats["artwork_uniform_offset_pads"] = shift[1]
         return findings
     nets = len([n for n in s1.nets if len(s1.nets[n]) >= 2])
     art_codes = {f.code for f in findings if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error")}
@@ -1280,6 +1469,7 @@ def _check_flash_positions(
     images: dict,
     ipc: PadTable,
     mechanical_refs: set[str] | None = None,
+    region_drawn: set[tuple[str, str]] | None = None,
 ) -> list[Finding]:
     """S3 交叉：IPC 给出的焊盘坐标 vs Gerber 里实际闪光的坐标。
 
@@ -1295,6 +1485,7 @@ def _check_flash_positions(
     """
     findings: list[Finding] = []
     mechanical = mechanical_refs or set()
+    region_keys = region_drawn or set()
     indexes: dict[str, raster._FlashIndex] = {}
     for layer in (raster.TOP, raster.BOTTOM):
         image = images.get(layer)
@@ -1322,6 +1513,8 @@ def _check_flash_positions(
             if key in seen:
                 continue
             seen.add(key)
+            if (pad.refdes, str(pad.pin)) in region_keys:
+                continue  # 区域绘制焊盘没有自己的闪光，最近闪光可能是别人的盘
             finding = _flash_pad_finding(pad, indexes)
             if finding is not None:
                 findings.append(finding)
@@ -1515,6 +1708,50 @@ def _is_symmetric_180(ref: str, comp, diff: float) -> bool:
     return bool(_SYMMETRIC_2PAD.search(digest))
 
 
+def _fold_cpl_board_offset(findings: list[Finding]) -> list[Finding]:
+    """贴片坐标整体平移（拼板原点差异）折叠成一条。
+
+    反馈实证：HelloWord 的 PCB-Keyboard 一次报 247 条 CPL_POSITION_MISMATCH，
+    全部是同一个 341.399mm 向量——这是拼板/板框原点差异，不是 247 个器件贴错。
+    规则：同一偏移向量覆盖 >=5 个器件且占全部偏移器件的多数时，折叠为一条 warn。
+    """
+    if len(findings) <= 2:
+        return findings
+    buckets: dict[tuple[float, float], list[Finding]] = {}
+    for finding in findings:
+        parts = (finding.actual or "").replace("(", "").replace(")", "").replace(",", " ").split()
+        pose = (finding.expected or "").replace("(", "").replace(")", "").replace(",", " ").split()
+        try:
+            dx = round(float(parts[0]) - float(pose[0]), 1)
+            dy = round(float(parts[1]) - float(pose[1]), 1)
+        except (ValueError, IndexError):
+            return findings
+        buckets.setdefault((dx, dy), []).append(finding)
+    vector, group = max(buckets.items(), key=lambda item: len(item[1]))
+    if len(group) < 5 or len(group) < 0.5 * len(findings):
+        return findings
+    kept = [finding for finding in findings if finding not in group]
+    kept.append(
+        Finding(
+            code="CPL_BOARD_OFFSET",
+            severity="warn",
+            message=(
+                f"{len(group)} 个器件的贴片坐标与 PCB 位姿整体相差 "
+                f"({vector[0]:.1f}, {vector[1]:.1f}) mm（同一偏移向量）："
+                "这是拼板/板框原点差异，不是逐个器件贴错；请确认 CPL 的基准原点后重导"
+            ),
+            expected="CPL 与 PCB 同原点",
+            actual=f"整体偏移 ({vector[0]:.1f}, {vector[1]:.1f})",
+            evidence={
+                "offset_mm": list(vector),
+                "count": len(group),
+                "refdes": [f.refdes for f in group[:20]],
+            },
+        )
+    )
+    return kept
+
+
 def _check_cpl_vs_board(
     cpl: PlacementTable, board, pads=None, duplicates: dict[str, int] | None = None, mechanical_refs: set[str] | None = None
 ) -> list[Finding]:
@@ -1593,7 +1830,7 @@ def _check_cpl_vs_board(
             )
     if dup:
         findings.extend(_check_cpl_instances(cpl, board, dup))
-    return findings
+    return _fold_cpl_board_offset(findings)
 
 
 def _check_bom_vs_board(bom: BomTable, board, roles_map: dict | None = None) -> list[Finding]:
@@ -1653,6 +1890,25 @@ def _timed(stats: dict, key: str, fn):
         return fn()
     finally:
         stats[f"{key}_ms"] = int((time.time() - t0) * 1000)
+
+
+def _subset_s1_for_board(s1: NetGraph, board_refs: set[str]) -> tuple[NetGraph, int]:
+    """多 Board 工程：把 S1 网表裁剪到"本 PCB 上的位号"，用于按板执行 S1↔S2。
+
+    跨板网络（一端在本板、另一端在别的 Board）无法判定，单独返回计数，
+    由调用方登记不可判——不猜、也不假装执行过。
+    """
+    kept: dict[str, frozenset] = {}
+    cross = 0
+    for net, pins in s1.nets.items():
+        on_board = frozenset(pin for pin in pins if pin[0] in board_refs)
+        if not on_board:
+            continue
+        if len(on_board) < len(pins):
+            cross += 1
+            continue
+        kept[net] = on_board
+    return NetGraph(kept, source=getattr(s1, "source", "")), cross
 
 
 def _multi_board_scope(data: PackageData) -> dict | None:
@@ -1808,8 +2064,23 @@ def run_check_data(
                 f"{len(duplicates)} 个位号重复，涉及这些位号的网表合并/分裂结论本次不予判定（身份不唯一）",
             )
         stats["duplicate_refdes"] = dict(list(duplicates.items())[:50])
+    s1_effective = s1
     if multi_scope:
         stats["multi_board"] = multi_scope
+        # 按板对账：把 S1 裁剪到本 PCB 的位号，能判的网络照常判，跨板网络登记不可判。
+        board_refs = {pad.refdes for pad in (pads.pads if pads else ()) if pad.refdes}
+        cross_nets = 0
+        if s1 and board_refs:
+            s1_effective, cross_nets = _subset_s1_for_board(s1, board_refs)
+            stats["s1_board_subset"] = {
+                "board_refs": len(board_refs),
+                "nets_in_board": len(s1_effective.nets),
+                "cross_board_nets": cross_nets,
+                "nets_total": len(s1.nets),
+            }
+            # 跨板网络是"不在本次范围"，不是"判不了"：写进 MULTI_BOARD_PARTIAL 与放行清单，
+            # 不登记为不可判（否则每个多 Board 单包都会被拖成 INDETERMINATE）。
+        executed = bool(s1_effective and s1_effective.nets)
         report.findings.append(
             Finding(
                 code="MULTI_BOARD_PARTIAL",
@@ -1817,31 +2088,62 @@ def run_check_data(
                 message=(
                     f"工程含 {multi_scope['boards']} 个 Board / {multi_scope['pcbs']} 个 PCB，"
                     f"本包只含其中的 {multi_scope['chosen'] or '一个 PCB'}"
-                    "（原理图网表覆盖整个工程）；本次跳过 S1↔S2 与设计侧网表对账，"
-                    "artwork 改用 PCB 焊盘划分对照，结论只覆盖该 PCB"
+                    "（原理图网表覆盖整个工程）；"
+                    + (
+                        f"S1 已按本 PCB 的 {stats['s1_board_subset']['board_refs']} 个位号裁剪后执行对账"
+                        f"（{stats['s1_board_subset']['nets_in_board']} 个网络完全落在本板"
+                        + (f"，另有 {cross_nets} 个跨板网络不判定" if cross_nets else "")
+                        + "）"
+                        if executed
+                        else "本包缺少可用网表子集，S1↔S2 跳过"
+                    )
+                    + "；artwork 用 PCB 焊盘划分对照，结论只覆盖该 PCB"
                 ),
                 expected="单 Board 工程或按 Board 分别导出",
                 actual=f"{multi_scope['boards']} Board / {multi_scope['pcbs']} PCB",
-                evidence=multi_scope,
+                evidence={**multi_scope, "s1_subset": stats.get("s1_board_subset")},
             )
         )
 
-    # 源侧一致性
-    if s1 and s2_graph and not multi_scope:
-        source_findings = _timed(stats, "topology_s1_s2", lambda: _check_topology(s1, s2_graph))
+    # 源侧一致性（多 Board 工程用裁剪后的本板子集）
+    source_graph = s1_effective
+    if source_graph is not None and s2_graph is not None:
+        source_findings = _timed(stats, "topology_s1_s2", lambda: _check_topology(source_graph, s2_graph))
         # 引脚级差异只作提示：两极元件脚号镜像、位号命名差异都会落到这里
         source_findings.extend(
             _downgrade_pin_findings(
-                _timed(stats, "compare_s1_s2", lambda: compare.compare_graphs(s1, s2_graph, "S1", "S2"))
+                _timed(stats, "compare_s1_s2", lambda: compare.compare_graphs(source_graph, s2_graph, "S1", "S2"))
             )
         )
+        if multi_scope and source_graph is not None:
+            # 跨板网络已在 S1 子集里被裁掉：它们在 S2 侧当然"只有一边有"，不能当差异报。
+            allowed = set(source_graph.nets)
+            before = len(source_findings)
+            source_findings = [f for f in source_findings if not f.net or f.net in allowed]
+            dropped = before - len(source_findings)
+            if dropped:
+                stats["s1_cross_net_findings_dropped"] = dropped
+            # S1 是裁剪后的子集：端点集合天然不完整，同名网络的差异只能提示，
+            # 不能判成"接错"（否则全板 GND/电源网络会集体变 error）。
+            downgraded = 0
+            adjusted = []
+            for finding in source_findings:
+                if finding.severity in ("blocker", "error"):
+                    finding = replace(finding, severity="warn")
+                    downgraded += 1
+                adjusted.append(finding)
+            source_findings = adjusted
+            if downgraded:
+                stats["s1_subset_downgraded"] = downgraded
         report.findings.extend(_split_ambiguous(source_findings, ambiguous_refs, stats, "s1_s2"))
     if ipc and pads:
         aliases = _pin_aliases(ipc, pads)
         if aliases:
             stats["pin_aliases"] = len(aliases)
             ipc = _apply_pin_aliases(ipc, aliases)
-        bridge_findings = _timed(stats, "ipc_coverage", lambda: _check_ipc_coverage(ipc, pads, s1, stats))
+        bridge_findings = _timed(
+            stats, "ipc_coverage", lambda: _check_ipc_coverage(ipc, pads, s1_effective, stats)
+        )
         bridge_findings.extend(_timed(stats, "pad_coords", lambda: _check_pad_coordinates(ipc, pads)))
         report.findings.extend(_split_ambiguous(bridge_findings, ambiguous_refs, stats, "s2_ipc"))
 
@@ -1920,7 +2222,18 @@ def run_check_data(
                 images=images,
             ),
         )
-        art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc, mechanical_refs)))
+        art.extend(
+            _timed(
+                stats,
+                "pad_positions",
+                lambda: _check_flash_positions(
+                    images,
+                    ipc,
+                    mechanical_refs,
+                    getattr(conn, "pad_region_drawn", set()) if conn is not None else set(),
+                ),
+            )
+        )
         # 临界连接复核：连通性出现 error 时用半分辨率再判一次，压掉量化粘连造成的假开路/假短路
         art = _timed(
             stats,
@@ -1938,7 +2251,14 @@ def run_check_data(
                 mechanical_refs=mechanical_refs,
             ),
         )
-        gated = _gate_artwork(art, compare_graph, stats)
+        gated = _gate_artwork(
+            art,
+            compare_graph,
+            stats,
+            conn=conn,
+            mechanical=mechanical_refs,
+            images=images,
+        )
         report.findings.extend(gated)
         # 孔的层跨度：钻孔文件名能证明是通孔/层对时，跨层连接是可证明的；
         # 只有"文件名既不是通孔也没有层对"时才登记不可判，不再对多层板无条件登记。

@@ -35,6 +35,35 @@ def render_markdown(report: Report) -> str:
         else "- 问题统计：无"
     )
     lines.append("")
+    # 覆盖率首屏：先说清"这次检查覆盖了多少"，避免读者把"没查"当成"没问题"
+    stats = report.stats or {}
+    coverage_rows: list[tuple[str, str]] = []
+    art = stats.get("artwork") or {}
+    subset = stats.get("s1_board_subset") or {}
+    if art:
+        coverage_rows.append(("物理连通性(artwork)", f"分辨率 {art.get('resolution_mm')} mm，层数 {len(art.get('layers') or {})}"))
+    gate = stats.get("artwork_gate_reason")
+    if gate:
+        coverage_rows.append(("artwork 置信度", f"已降级（{gate}），需人工复核铺铜"))
+    if subset.get("nets_in_board"):
+        coverage_rows.append(
+            ("源侧 S1↔S2", f"按板裁剪：{subset.get('nets_in_board')}/{subset.get('nets_total')} 个网络完全落在本板")
+        )
+    elif stats.get("s1_nets"):
+        coverage_rows.append(("源侧 S1↔S2", f"S1 {stats.get('s1_nets')} 网络 / S2 {stats.get('pcb_pads')} 焊盘"))
+    ipc_cov = stats.get("ipc_coverage")
+    if isinstance(ipc_cov, dict) and ipc_cov.get("ratio") is not None:
+        coverage_rows.append(("IPC-356 覆盖率", f"{ipc_cov.get('ratio') * 100:.1f}%（只对交集负责）"))
+    elif isinstance(ipc_cov, (int, float)):
+        coverage_rows.append(("IPC-356 覆盖率", f"{float(ipc_cov) * 100:.1f}%（只对交集负责）"))
+    if coverage_rows:
+        lines.append("## 本次覆盖范围")
+        lines.append("")
+        lines.append("| 检查面 | 覆盖情况 |")
+        lines.append("| --- | --- |")
+        for name, detail in coverage_rows:
+            lines.append(f"| {name} | {detail} |")
+        lines.append("")
     checklist = report.release_checklist() if hasattr(report, "release_checklist") else []
     if checklist:
         lines.append("## 放行清单（能不能投）")
@@ -93,6 +122,31 @@ def render_markdown(report: Report) -> str:
                 + " |"
             )
     lines.append("")
+
+    # 按根因聚合：同一代码的几十条结论通常是一个根因（坐标锚点、拼板偏移、建模门控），
+    # 首屏给读者"几条根因、各多少条"，再往下才是逐条明细。
+    groups: dict[str, list] = {}
+    for finding in findings:
+        groups.setdefault(finding.code, []).append(finding)
+    if len(groups) > 1 or (groups and len(findings) > 5):
+        lines.append("## 按根因聚合（同一代码通常是一个根因，先看这里）")
+        lines.append("")
+        lines.append("| 代码 | 级别 | 条数 | 代表位号/网络 | 建议动作 |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        try:
+            from . import codes as _codes
+
+            registry = _codes.SIGNOFF_CODES
+        except Exception:  # noqa: BLE001 - 聚合是增强信息，取不到解释表不影响报告
+            registry = {}
+        for code, items in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0])):
+            severity = items[0].severity
+            refs = sorted({f.refdes for f in items if f.refdes})[:5]
+            nets = sorted({f.net for f in items if f.net})[:3]
+            sample = "、".join(filter(None, [", ".join(refs), ", ".join(nets)])) or "-"
+            hint = (registry.get(code) or {}).get("hint", "")
+            lines.append(f"| {code} | {SEVERITY_LABEL.get(severity, severity)} | {len(items)} | {sample} | {hint} |")
+        lines.append("")
 
     if report.inputs:
         lines.append("## 输入文件（SHA256）")

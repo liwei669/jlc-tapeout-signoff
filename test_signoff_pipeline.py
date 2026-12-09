@@ -682,9 +682,9 @@ class EvidenceScopeTest(unittest.TestCase):
 
 
 class GateScopeTest(unittest.TestCase):
-    """门控只降级连通性结论，独立几何证据必须保留原严重程度。"""
+    """模型门控触发时，连通性与焊盘几何一起降级（都来自同一套铺铜栅格）。"""
 
-    def test_only_connectivity_codes_are_downgraded(self):
+    def test_gated_model_downgrades_geometry_too(self):
         from signoff.check import _downgrade_connectivity
         from signoff.models import Finding
 
@@ -692,14 +692,18 @@ class GateScopeTest(unittest.TestCase):
             Finding(code="ARTWORK_SHORT", severity="blocker", message="短路"),
             Finding(code="ARTWORK_OPEN", severity="error", message="开路"),
             Finding(code="ARTWORK_PAD_POSITION", severity="error", message="焊盘位置偏差"),
+            Finding(code="ARTWORK_PAD_INCOMPLETE", severity="error", message="焊盘缺铜"),
             Finding(code="ARTWORK_PAD_OFFSET", severity="warn", message="焊盘铜中心偏移"),
         ]
         out = _downgrade_connectivity(findings)
         by_code = {f.code: f.severity for f in out}
         self.assertEqual(by_code["ARTWORK_SHORT"], "info")
         self.assertEqual(by_code["ARTWORK_OPEN"], "info")
-        # 独立几何证据不受连通性门控影响
+        # 铺铜/平面层建模失效时，覆盖类结论不可信（一起降级）
+        self.assertEqual(by_code["ARTWORK_PAD_INCOMPLETE"], "info")
+        # 闪光位置是独立几何证据（不依赖铺铜模型），必须保留
         self.assertEqual(by_code["ARTWORK_PAD_POSITION"], "error")
+        # warn 级别本来就是提示，保持不变
         self.assertEqual(by_code["ARTWORK_PAD_OFFSET"], "warn")
 
 class GeometryShiftTest(unittest.TestCase):
@@ -1041,3 +1045,80 @@ class ExportGapToleranceTest(unittest.TestCase):
         cpl.placements.append(Placement(refdes="H2", x=10.3, y=10.0, rotation=0.0, side=TOP))
         findings = _check_cpl_vs_board(cpl, board, None, None, {"H2"})
         self.assertEqual(findings, [])
+
+class ExportShiftFoldingTest(unittest.TestCase):
+    """整片同向偏移必须折叠成一条，而不是刷几十条 error/warn。"""
+
+    def _coord(self, ref, pin, expected, actual):
+        from signoff.models import Finding
+
+        return Finding(
+            code="PAD_COORD_MISMATCH",
+            severity="error",
+            message=f"{ref}.{pin} 坐标不一致",
+            refdes=ref,
+            pin=pin,
+            expected=expected,
+            actual=actual,
+        )
+
+    def test_pad_coordinates_fold_to_anchor_shift(self):
+        from signoff.check import _fold_coordinate_shifts
+
+        findings = [
+            self._coord("LED1", str(index), "(0.000, 0.000)", "(0.273, 0.485)") for index in range(1, 6)
+        ]
+        out = _fold_coordinate_shifts(findings)
+        codes = [f.code for f in out]
+        self.assertIn("PAD_COORD_ANCHOR_SHIFT", codes)
+        self.assertNotIn("PAD_COORD_MISMATCH", codes)
+
+    def test_pad_coordinates_fold_to_board_offset(self):
+        from signoff.check import _fold_coordinate_shifts
+
+        findings = [
+            self._coord(f"R{index}", "1", "(1.000, 2.000)", "(342.399, 2.000)") for index in range(1, 8)
+        ]
+        out = _fold_coordinate_shifts(findings)
+        codes = [f.code for f in out]
+        self.assertIn("PAD_COORD_BOARD_OFFSET", codes)
+        self.assertNotIn("PAD_COORD_MISMATCH", codes)
+
+    def test_cpl_fold_to_board_offset(self):
+        from signoff.check import _fold_cpl_board_offset
+        from signoff.models import Finding
+
+        findings = [
+            Finding(
+                code="CPL_POSITION_MISMATCH",
+                severity="warn",
+                message=f"R{index} 贴片坐标偏移",
+                refdes=f"R{index}",
+                expected="(1.000, 2.000)",
+                actual="(342.399, 2.000)",
+            )
+            for index in range(1, 8)
+        ]
+        out = _fold_cpl_board_offset(findings)
+        codes = [f.code for f in out]
+        self.assertIn("CPL_BOARD_OFFSET", codes)
+        self.assertNotIn("CPL_POSITION_MISMATCH", codes)
+
+
+class MultiBoardSubsetTest(unittest.TestCase):
+    """多 Board 工程：S1 按本板位号裁剪，跨板网络不猜。"""
+
+    def test_subset_keeps_fully_on_board_nets(self):
+        from signoff.check import _subset_s1_for_board
+        from signoff.models import NetGraph
+
+        graph = NetGraph(
+            {
+                "N1": frozenset({("U1", "1"), ("R1", "2")}),  # 全在本板
+                "N2": frozenset({("U1", "2"), ("X9", "1")}),  # 跨到别的 Board
+                "N3": frozenset({("X9", "2"), ("X8", "1")}),  # 完全在别的 Board
+            }
+        )
+        subset, cross = _subset_s1_for_board(graph, {"U1", "R1"})
+        self.assertEqual(set(subset.nets), {"N1"})
+        self.assertEqual(cross, 1)
