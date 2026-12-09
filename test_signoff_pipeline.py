@@ -735,3 +735,63 @@ class GeometryShiftTest(unittest.TestCase):
         draw = image.draws[0]
         self.assertEqual((draw.x1, draw.y1, draw.x2, draw.y2), (-3.0, 4.0, 2.0, 4.0))
         self.assertFalse(draw.dark)
+
+
+class ReleaseChecklistTest(unittest.TestCase):
+    """报告首屏的放行清单：状态要能区分通过/需人工确认/未执行/不通过。"""
+
+    def setUp(self) -> None:
+        self.package = Path(__file__).resolve().parent / "signoff" / "fixtures" / "ch224k"
+
+    def _items(self, report):
+        return {item["item"]: item for item in report.release_checklist()}
+
+    def test_clean_board_all_pass(self):
+        from signoff.check import check_with_guard
+
+        report = check_with_guard(self.package).report
+        items = self._items(report)
+        self.assertEqual(items["没有已证实的缺陷"]["status"], "通过")
+        self.assertEqual(items["没有判不了的检查项"]["status"], "通过")
+        self.assertEqual(items["物理连通性有结论"]["status"], "通过")
+        self.assertEqual(items["证据范围完整"]["status"], "通过")
+        self.assertEqual(items["综合结论"]["status"], "通过")
+
+    def test_no_artwork_marks_not_executed(self):
+        from signoff.check import check_with_guard
+
+        report = check_with_guard(self.package, with_artwork=False).report
+        items = self._items(report)
+        self.assertEqual(items["物理连通性有结论"]["status"], "未执行")
+        self.assertEqual(items["证据范围完整"]["status"], "未执行")
+        self.assertEqual(items["综合结论"]["status"], "需人工确认")
+
+    def test_fail_marks_not_passed(self):
+        from signoff.models import Finding, Report
+
+        report = Report(project="x")
+        report.findings.append(Finding(code="ARTWORK_SHORT", severity="blocker", message="短路"))
+        report.finalize()
+        items = self._items(report)
+        self.assertEqual(items["没有已证实的缺陷"]["status"], "不通过")
+        self.assertEqual(items["综合结论"]["status"], "不通过")
+
+
+class ProfileTest(unittest.TestCase):
+    """--profile quick 等价于跳过物理连通性；profile 写入 stats。"""
+
+    def test_quick_profile_skips_artwork(self):
+        from signoff.check import check_with_guard
+
+        package = Path(__file__).resolve().parent / "signoff" / "fixtures" / "ch224k"
+        report = check_with_guard(package, with_artwork=False, profile="quick").report
+        self.assertEqual(report.verdict, "INDETERMINATE")
+        self.assertEqual(report.stats.get("profile"), "quick")
+
+    def test_default_profile_not_recorded(self):
+        from signoff.check import check_with_guard
+
+        package = Path(__file__).resolve().parent / "signoff" / "fixtures" / "ch224k"
+        report = check_with_guard(package).report
+        self.assertNotIn("profile", report.stats)
+        self.assertEqual(report.verdict, "PASS")

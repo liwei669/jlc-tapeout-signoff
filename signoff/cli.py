@@ -96,13 +96,15 @@ def cmd_check(args: argparse.Namespace) -> int:
     if _is_package(target):
         package = target
         run_dir = Path(args.out).resolve() if args.out else package.parent / "report"
+        profile = getattr(args, "profile", "auto")
         result = check_with_guard(
             package,
             out_dir=run_dir,
-            with_artwork=not args.no_artwork,
+            with_artwork=not args.no_artwork and profile != "quick",
             resolution_mm=args.resolution,
             ignore_refdes=args.ignore_refdes,
             ignore_codes=args.ignore_code,
+            profile=profile,
         )
     else:
         collected = collect_mod.collect(
@@ -116,13 +118,15 @@ def cmd_check(args: argparse.Namespace) -> int:
         )
         package = Path(collected.package_dir)
         run_dir = Path(collected.out_dir) / "report"
+        profile = args.profile
         result = check_with_guard(
             package,
             out_dir=run_dir,
-            with_artwork=not args.no_artwork,
+            with_artwork=not args.no_artwork and profile != "quick",
             resolution_mm=args.resolution,
             ignore_refdes=args.ignore_refdes,
             ignore_codes=args.ignore_code,
+            profile=profile,
         )
 
     report = result.report
@@ -254,6 +258,13 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--cli", default=None, help="嘉立创EDA CLI 路径")
     k.add_argument("--no-copy", action="store_true", help="不复制工程副本")
     k.add_argument("--no-artwork", action="store_true", help="跳过 Gerber 反推连通性（只做源侧对账）")
+    k.add_argument(
+        "--profile",
+        default="auto",
+        choices=["auto", "quick", "2l", "multilayer"],
+        help="检查预设：auto=默认；quick=只做源侧对账；2l=两层板（要求物理连通性）；"
+        "multilayer=多层板（跨层按全通孔假设并登记不可判）",
+    )
     k.add_argument(
         "--resolution",
         type=float,

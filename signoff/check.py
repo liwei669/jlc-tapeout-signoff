@@ -73,6 +73,10 @@ def _pour_ids_around(conn: raster.ArtworkConnectivity, pad) -> set[int]:
         # 网络投票拿不到票。这里只看"是否同一块铺铜包围焊盘"，网络一致性交给人工确认。
         if pour.get("layer") not in layers:
             continue
+        pour_net = pour.get("net")
+        # 已知归属别的网络的铺铜，不能算作"同网络铺铜包围"
+        if pour_net is not None and pad.net and pour_net != pad.net:
+            continue
         region = pour.get("region")
         if region is None:
             continue
@@ -212,15 +216,24 @@ def _artwork_findings(
                 and all(pad is not None and pad.plated for pad in all_pads)
                 and all(bool(_pour_ids_around(conn, pad)) for pad in all_pads)
             )
-            if pour_surrounded:
+            # 只要求"被隔离的那一块"靠同网络铺铜包围：整网所有焊盘都被铺铜包围太严，
+            # 会把"只有一两个焊盘通过铺铜连接"的 GND/电源网络误判成开路。
+            pour_bound_isolated = bool(isolated_pads) and all(
+                pad is not None and bool(_pour_ids_around(conn, pad)) for pad in isolated_pads
+            )
+            if pour_surrounded or pour_bound_isolated:
                 findings.append(
                     Finding(
                         code="ARTWORK_POUR_CONNECTED",
                         severity="warn",
                         message=(
-                            f"网络 {net} 在纯铜图元模型里分成 {len(nodes)} 块，但这些焊盘四周都被同一块"
-                            f"同网络铺铜包围（直连/花焊盘，铺铜未进入本版铜连通性模型）；"
-                            "判为建模边界，需人工确认铺铜连通性"
+                            f"网络 {net} 在纯铜图元模型里分成 {len(nodes)} 块，"
+                            + (
+                                "这些焊盘四周都被同一块同网络铺铜包围"
+                                if pour_surrounded
+                                else "被隔离的焊盘四周被同网络铺铜包围"
+                            )
+                            + "（直连/花焊盘，铺铜未进入本版铜连通性模型）；判为建模边界，需人工确认铺铜连通性"
                         ),
                         net=net,
                         refdes=sample.refdes if sample else "",
@@ -232,6 +245,7 @@ def _artwork_findings(
                         evidence={
                             "blocks": len(blocks),
                             "pour_connected": True,
+                            "rule": "all_pads_pour_surrounded" if pour_surrounded else "isolated_block_pour_surrounded",
                             "sample_pins": [f"{r}.{p}" for r, p in isolated[:6]],
                         },
                     )
@@ -1533,6 +1547,7 @@ def run_check_data(
     resolution_mm: float | None = None,
     ignore_refdes: list[str] | None = None,
     ignore_codes: list[str] | None = None,
+    profile: str = "auto",
 ) -> CheckResult:
     report = Report(project=project or "package")
     stats: dict = {}
@@ -1541,6 +1556,8 @@ def run_check_data(
     pads = data.pads
     s1 = data.s1
 
+    if profile and profile != "auto":
+        stats["profile"] = profile
     stats.update(
         {
             "gerber_layers": sorted(images),
@@ -1696,6 +1713,18 @@ def run_check_data(
         art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc, mechanical_refs)))
         gated = _gate_artwork(art, compare_graph, stats)
         report.findings.extend(gated)
+        # 铜层数 > 2：盲埋孔/背钻未建模，跨层连接按全通孔假设，属于"未知跨度"
+        copper_layers = sorted((stats.get("artwork") or {}).get("layers") or {})
+        if len(copper_layers) > 2 and profile != "2l":
+            report.mark_unjudged(
+                "HOLE_SPAN_UNKNOWN",
+                "artwork",
+                f"本板有 {len(copper_layers)} 个铜层"
+                f"（{'、'.join(copper_layers)}），盲孔/埋孔/背钻未建模；"
+                "跨层连接按「金属化孔连通所有铜层」假设处理，未知跨度的层间连接本次不判定",
+                {"copper_layers": copper_layers},
+            )
+
         if stats.get("artwork_gated"):
             reason = stats.get("artwork_gate_reason") or "model_low_confidence"
             report.mark_unjudged(
@@ -1807,6 +1836,7 @@ def run_check(
     resolution_mm: float | None = None,
     ignore_refdes: list[str] | None = None,
     ignore_codes: list[str] | None = None,
+    profile: str = "auto",
 ) -> CheckResult:
     package = Path(package)
     data = load_package(package)
@@ -1818,6 +1848,7 @@ def run_check(
         resolution_mm=resolution_mm,
         ignore_refdes=ignore_refdes,
         ignore_codes=ignore_codes,
+        profile=profile,
     )
     result.package = package
     return result

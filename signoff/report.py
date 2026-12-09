@@ -35,6 +35,15 @@ def render_markdown(report: Report) -> str:
         else "- 问题统计：无"
     )
     lines.append("")
+    checklist = report.release_checklist() if hasattr(report, "release_checklist") else []
+    if checklist:
+        lines.append("## 放行清单（能不能投）")
+        lines.append("")
+        lines.append("| 检查项 | 状态 | 说明 |")
+        lines.append("| --- | --- | --- |")
+        for item in checklist:
+            lines.append(f"| {item['item']} | {item['status']} | {item['detail']} |")
+        lines.append("")
     if report.stats:
         lines.append("## 输入与规模")
         lines.append("")
@@ -207,6 +216,28 @@ def render_html(report: Report, *, crops: list[dict] | None = None) -> str:
         model_items = "".join(f"<li>{html.escape(str(bit))}</li>" for bit in model_bits)
         model_section = f"<h2>模型与置信度</h2><ul>{model_items}</ul>"
 
+    # 放行清单：报告首屏直接回答"能不能投"，不用读者自己去拼结论
+    checklist_section = ""
+    checklist = report.release_checklist() if hasattr(report, "release_checklist") else []
+    if checklist:
+        rows = []
+        for item in checklist:
+            color = {"通过": "#1a7f37", "需人工确认": "#9a6700", "未执行": "#8250df", "不通过": "#cf222e"}.get(
+                item["status"], "#57606a"
+            )
+            rows.append(
+                "<tr><td>{item}</td><td><b style='color:{color}'>{status}</b></td><td class='meta'>{detail}</td></tr>".format(
+                    item=html.escape(item["item"]),
+                    color=color,
+                    status=html.escape(item["status"]),
+                    detail=html.escape(item["detail"] or ""),
+                )
+            )
+        checklist_section = (
+            "<h2>放行清单（能不能投）</h2>"
+            "<table><tr><th>检查项</th><th>状态</th><th>说明</th></tr>{rows}</table>".format(rows="".join(rows))
+        )
+
     # 不可判清单：这次"判不了"的项要单独放在最显眼的位置，
     # 不能混在缺陷里，也不能被读成"通过"
     unjudged_section = ""
@@ -244,6 +275,7 @@ ul.unjudged{{background:#f6f0ff;border:1px solid #d8c4ff;border-radius:6px;paddi
 <h1>投板签核报告：{html.escape(report.project)}</h1>
 <p><span class="badge">{html.escape(report.verdict)}</span></p>
 <p class="meta">生成时间：{html.escape(report.generated_at)}　问题：{html.escape(json.dumps(counts, ensure_ascii=False))}</p>
+{checklist_section}
 {unjudged_section}
 <h2>输入与规模</h2><table><tr><th>项</th><th>值</th></tr>{stat_rows}</table>
 <h2>判定明细</h2>

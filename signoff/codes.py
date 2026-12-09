@@ -161,6 +161,12 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "PCB 焊盘上有这个位号，BOM 里缺失：会漏贴。",
         "hint": "补齐 BOM 位号或标记不贴（DNP）。"
     },
+    "HOLE_SPAN_UNKNOWN": {
+        "category": "叠层与工艺",
+        "severity": "info",
+        "meaning": "铜层数超过 2 层且盲孔/埋孔/背钻未建模：跨层连接按全通孔假设处理，属于未知跨度，本次不判定。",
+        "hint": "提供叠层与孔跨度的设计文件，或在 EDA 里确认没有盲埋孔后人工接受该假设。"
+    },
     "DRILL_HOLE_MISSING": {
         "category": "叠层与工艺",
         "severity": "error",

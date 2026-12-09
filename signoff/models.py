@@ -327,6 +327,93 @@ class Report:
             self.verdict = "PASS"
         return self
 
+    def release_checklist(self) -> list[dict]:
+        """把"放行清单"算成结构化状态，回答"这包文件能不能投"。
+
+        每一步只有四种状态：通过 / 需人工确认 / 未执行 / 不通过。
+        """
+        counts = self.counts()
+        stats = self.stats or {}
+        codes = [f.code for f in self.findings]
+        warns = [f for f in self.findings if f.severity == "warn"]
+        items: list[dict] = []
+
+        # 1) 结论
+        blocking = counts.get("blocker", 0) + counts.get("error", 0)
+        items.append(
+            {
+                "item": "没有已证实的缺陷",
+                "status": "不通过" if blocking else "通过",
+                "detail": f"blocker={counts.get('blocker', 0)} error={counts.get('error', 0)}",
+            }
+        )
+
+        # 2) 不可判项
+        unjudged_codes = [item.get("code", "") for item in self.unjudged]
+        items.append(
+            {
+                "item": "没有判不了的检查项",
+                "status": "通过" if not unjudged_codes else "需人工确认",
+                "detail": "、".join(unjudged_codes) if unjudged_codes else "无",
+            }
+        )
+
+        # 3) 源侧对账
+        if stats.get("multi_board"):
+            source_status, source_detail = "未执行", "多 Board 工程只含一个 PCB，S1↔S2 按范围跳过"
+        elif stats.get("s1_nets") and stats.get("pcb_pads"):
+            source_status, source_detail = "通过", f"S1 {stats.get('s1_nets')} 网络 / S2 {stats.get('pcb_pads')} 焊盘"
+        else:
+            source_status, source_detail = "未执行", "缺少网表或焊盘证据"
+        items.append({"item": "源侧对账已执行", "status": source_status, "detail": source_detail})
+
+        # 4) 物理连通性
+        if "ARTWORK_CHECK_SKIPPED" in unjudged_codes:
+            art_status, art_detail = "未执行", "本次跳过物理连通性检查"
+        elif stats.get("artwork_gated"):
+            art_status = "需人工确认"
+            art_detail = f"建模门控：{stats.get('artwork_gate_reason')}"
+        elif "HOLE_SPAN_UNKNOWN" in unjudged_codes:
+            art_status, art_detail = "需人工确认", "多层板盲埋孔未建模，跨层为全通孔假设"
+        elif stats.get("artwork"):
+            art_status, art_detail = "通过", f"分辨率 {stats.get('artwork', {}).get('resolution_mm')}mm"
+        else:
+            art_status, art_detail = "未执行", "没有 artwork 结果"
+        items.append({"item": "物理连通性有结论", "status": art_status, "detail": art_detail})
+
+        # 5) 证据范围
+        gaps = stats.get("evidence_gaps") or []
+        items.append(
+            {
+                "item": "证据范围完整",
+                "status": "通过" if not gaps else "未执行",
+                "detail": "、".join(gaps) if gaps else "四源齐全",
+            }
+        )
+
+        # 6) warn 已分类
+        top = {}
+        for finding in warns:
+            top[finding.code] = top.get(finding.code, 0) + 1
+        shown = "、".join(f"{code}×{count}" for code, count in list(top.items())[:4]) if top else "无"
+        items.append(
+            {
+                "item": "warn 已分类确认",
+                "status": "通过" if not warns else "需人工确认",
+                "detail": shown,
+            }
+        )
+
+        verdict = self.verdict
+        items.append(
+            {
+                "item": "综合结论",
+                "status": "通过" if verdict in ("PASS", "PASS_WITH_WARNINGS") else ("不通过" if verdict == "FAIL" else "需人工确认"),
+                "detail": verdict,
+            }
+        )
+        return items
+
     def mark_unjudged(self, code: str, scope: str, reason: str, evidence: dict | None = None) -> None:
         """登记一个"这次判不了"的检查项；去重按 (code, scope)。"""
         key = (code, scope)
