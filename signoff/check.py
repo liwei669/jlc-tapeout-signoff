@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import compare, raster, roles, topology
 from .models import (
+    merge_case_variant_nets,
     BOTTOM,
     THROUGH,
     TOP,
@@ -352,10 +353,14 @@ def _artwork_findings(
     # 5) 焊盘闪光缺失/明显偏小：漏画焊盘、焊盘被裁、只有引线没有盘
     #    覆盖率按"最近焊盘闪光面积 / IPC 焊盘面积"算；IPC 的焊盘尺寸口径常含
     #    阻焊开窗余量，正常也会小于 100%，所以只有明显偏小才算缺陷。
+    sampling_only = getattr(conn, "sampling_only", set()) or set()
     for pin, cover in conn.pad_coverage.items():
         if cover >= 0.75:
             continue
         if pin[0] in mechanical:
+            continue
+        # 过孔测试点只是采样点，铜环中心本来就不等于测试点坐标，不能按焊盘判
+        if pin in sampling_only or str(pin[0]).upper().startswith("VIA"):
             continue
         sample = pad_map.get(pin)
         detail = conn.pad_layer_geometry.get(pin, {})
@@ -387,6 +392,8 @@ def _artwork_findings(
         if mag <= 0.15:
             continue
         if pin[0] in mechanical:
+            continue
+        if pin in sampling_only or str(pin[0]).upper().startswith("VIA"):
             continue
         sample = pad_map.get(pin)
         findings.append(
@@ -876,7 +883,13 @@ def _check_topology(s1: NetGraph, s2: NetGraph) -> list[Finding]:
         other = s2_nets if diff.side == "S1" else s1_nets
         same_name = diff.net in other
         renamed = bool({e.refdes for e in diff.endpoints} & unmapped_refs) or bool(diff.unmapped_refdes)
-        severity = "error" if (same_name and not renamed) else "warn"
+        # S2 侧引脚号有时导出成"*"或空（2 脚阻容/连接器常见）：无法逐脚对账，
+        # 这类端点差异不能算"接错"，降为提示并注明是引脚号导出缺失。
+        # 只有"差异端点全部是 * / 空"时才降级：只要有真实引脚号差异，仍按接错处理
+        wildcard = bool(diff.endpoints) and all(
+            str(getattr(e, "pin", "")) in ("", "*") for e in diff.endpoints
+        )
+        severity = "error" if (same_name and not renamed and not wildcard) else "warn"
         shown = "、".join(str(e) for e in sorted(diff.endpoints, key=str)[:8])
         findings.append(
             Finding(
@@ -884,6 +897,11 @@ def _check_topology(s1: NetGraph, s2: NetGraph) -> list[Finding]:
                 severity=severity,
                 message=(
                     f"网络 {diff.net} 在 {diff.side} 侧的端点集合与另一侧不一致"
+                    + (
+                        "（有端点的引脚号导出为 * / 空，无法逐脚对账，需人工确认）"
+                        if wildcard
+                        else ""
+                    )
                     + (
                         f"（涉及位号命名差异：{'、'.join(sorted({e.refdes for e in diff.endpoints} & unmapped_refs) or diff.unmapped_refdes)}，需人工确认）"
                         if renamed
@@ -1127,6 +1145,41 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
     return out
 
 
+def _pin_aliases(ipc: PadTable, pads: PadTable, tolerance: float = 0.15) -> dict[tuple[str, str], str]:
+    """同一器件、同一坐标但名字不同的引脚，匹成别名：IPC 引脚名 -> S2 引脚名。
+
+    真实导出里连接器常见：IPC-356 用数字/字母编号（T1、SHIELD0），pads.json 用
+    另一套名字（SHIELD0、T1）。同名对账会变成"多一个脚/少一个脚"，其实同一块焊盘。
+    """
+    by_ref: dict[str, list] = {}
+    for pad in pads.pads:
+        by_ref.setdefault(pad.refdes, []).append(pad)
+    aliases: dict[tuple[str, str], str] = {}
+    for pad in ipc.pads:
+        peers = by_ref.get(pad.refdes) or []
+        if not peers:
+            continue
+        if any(peer.pin == pad.pin for peer in peers):
+            continue  # 名字本来就对得上
+        best = None
+        for peer in peers:
+            dist = ((peer.x - pad.x) ** 2 + (peer.y - pad.y) ** 2) ** 0.5
+            if best is None or dist < best[0]:
+                best = (dist, peer)
+        if best is not None and best[0] <= tolerance:
+            aliases[pad.key] = best[1].pin
+    return aliases
+
+
+def _apply_pin_aliases(ipc: PadTable, aliases: dict) -> PadTable:
+    if not aliases:
+        return ipc
+    return PadTable(
+        pads=[replace(pad, pin=aliases[pad.key]) if pad.key in aliases else pad for pad in ipc.pads],
+        source=ipc.source,
+    )
+
+
 def _check_ipc_coverage(ipc: PadTable, pads: PadTable, s1: NetGraph | None, stats: dict) -> list[Finding]:
     """IPC-356 是"测试点文件"，未必覆盖全部引脚；先量覆盖率，再决定能不能拿它做网表对账。
 
@@ -1135,9 +1188,9 @@ def _check_ipc_coverage(ipc: PadTable, pads: PadTable, s1: NetGraph | None, stat
     避免把导出器的删减当成开路错误。
     """
     findings: list[Finding] = []
-    s2_graph = graph_from_pads(pads.pads, source="pcb_pads")
+    s2_graph = merge_case_variant_nets(graph_from_pads(pads.pads, source="pcb_pads"))
     s2_pins = set(s2_graph.pins())
-    ipc_graph_all = graph_from_pads(ipc.pads, source="ipc")
+    ipc_graph_all = merge_case_variant_nets(graph_from_pads(ipc.pads, source="ipc"))
     # 只统计"带真实网络"的引脚：IPC 里被标成 N/C 的焊盘没有测试点，不能算作覆盖
     ipc_pins = set(ipc_graph_all.pins())
     if not s2_pins:
@@ -1676,6 +1729,9 @@ def run_check_data(
     # 多 Board 工程只导出了其中一个 PCB：S1 覆盖整个工程，不能和单板对账
     multi_scope = _multi_board_scope(data)
     s2_graph = graph_from_pads(pads.pads, source="pcb_pads") if pads else None
+    # 网络名大小写归一：VCC_3V3_mipi1 与 VCC_3V3_MIPI1 是同一个网络
+    s1 = merge_case_variant_nets(s1)
+    s2_graph = merge_case_variant_nets(s2_graph)
 
     # 物理对象身份：位号重复时 (位号, 引脚号) 不是唯一身份，按位号做的集合运算
     # 会把不同器件压成一个，从而误报"网络合并/分裂"。先诊断，再决定能不能下结论。
@@ -1736,6 +1792,10 @@ def run_check_data(
         )
         report.findings.extend(_split_ambiguous(source_findings, ambiguous_refs, stats, "s1_s2"))
     if ipc and pads:
+        aliases = _pin_aliases(ipc, pads)
+        if aliases:
+            stats["pin_aliases"] = len(aliases)
+            ipc = _apply_pin_aliases(ipc, aliases)
         bridge_findings = _timed(stats, "ipc_coverage", lambda: _check_ipc_coverage(ipc, pads, s1, stats))
         bridge_findings.extend(_timed(stats, "pad_coords", lambda: _check_pad_coordinates(ipc, pads)))
         report.findings.extend(_split_ambiguous(bridge_findings, ambiguous_refs, stats, "s2_ipc"))

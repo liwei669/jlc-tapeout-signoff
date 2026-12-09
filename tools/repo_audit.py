@@ -133,6 +133,7 @@ def check_files(problems: list[str]) -> None:
         "docs/evidence/identity-and-evidence-scope.md",
         "docs/evidence/region-model-ab.md",
         "docs/evidence/eda-cross-check.md",
+        "docs/evidence/oshwhub-flagship-board.md",
         "docs/results.md",
         "docs/evaluation.md",
         "docs/verdict-standard.md",

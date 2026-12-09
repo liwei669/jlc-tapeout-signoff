@@ -306,6 +306,9 @@ def collect(
     if not project_arg.exists():
         raise CollectError(f"工程不存在：{project_arg}", step="collect")
     project_root, project_file = locate_project(project_arg)
+    # 开源平台下载的是单个归档（.epro2/.epro）：EDA CLI 能直接打开，
+    # 哈希与复制都只针对这个文件，不能把整个下载目录当工程。
+    archive = project_file if project_file and Path(project_file).suffix.lower() in (".epro2", ".epro") else ""
     cli_path = find_cli(cli)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     suffix = ""
@@ -318,14 +321,26 @@ def collect(
     work_dir.mkdir(parents=True, exist_ok=True)
 
     result = CollectResult(project=str(project_arg), out_dir=out_dir, package_dir=package_dir)
-    original_hashes = hash_tree(project_root)
+    if archive:
+        archive_path = project_root / archive
+        original_hashes = {archive: sha256_file(archive_path)}
+    else:
+        original_hashes = hash_tree(project_root)
 
     open_path = project_root / project_file if project_file else project_root
     if copy_project:
-        copy_dir = out_dir / "project" / project_root.name
-        shutil.copytree(project_root, copy_dir)
-        open_path = copy_dir / project_file if project_file else copy_dir
-        result.files["project_copy"] = str(copy_dir)
+        if archive:
+            copy_dir = out_dir / "project"
+            copy_dir.mkdir(parents=True, exist_ok=True)
+            copy_file = copy_dir / archive
+            shutil.copy2(project_root / archive, copy_file)
+            open_path = copy_file
+            result.files["project_copy"] = str(copy_file)
+        else:
+            copy_dir = out_dir / "project" / project_root.name
+            shutil.copytree(project_root, copy_dir)
+            open_path = copy_dir / project_file if project_file else copy_dir
+            result.files["project_copy"] = str(copy_dir)
 
     session: str | None = None
     pids_before = _eda_pids()
@@ -437,7 +452,10 @@ def collect(
         if killed:
             result.steps.append({"step": "cleanup_eda", "killed": killed})
 
-    after = hash_tree(project_root)
+    if archive:
+        after = {archive: sha256_file(project_root / archive)}
+    else:
+        after = hash_tree(project_root)
     changed = sorted(k for k in set(original_hashes) | set(after) if original_hashes.get(k) != after.get(k))
     if changed:
         result.warnings.append(f"原工程文件发生变化（{len(changed)} 个）：{changed[:5]}")

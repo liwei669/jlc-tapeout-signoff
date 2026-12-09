@@ -966,3 +966,50 @@ class PourRingTest(unittest.TestCase):
         if ring:
             self.assertEqual(ring[0]["rule"], "thermal")
             self.assertGreaterEqual(ring[0]["spokes"], 2)
+
+class RealBoardExportGapTest(unittest.TestCase):
+    """真实导出缺口：网络名大小写、连接器引脚名/号、过孔采样点。"""
+
+    def test_net_case_variants_merge(self):
+        from signoff.models import NetGraph, merge_case_variant_nets
+
+        graph = NetGraph(
+            {
+                "VCC_3V3_mipi1": frozenset({("FPC3", "29")}),
+                "VCC_3V3_MIPI1": frozenset({("U148", "1")}),
+            }
+        )
+        merged = merge_case_variant_nets(graph)
+        self.assertEqual(len(merged.nets), 1)
+        name = next(iter(merged.nets))
+        self.assertEqual(len(merged.nets[name]), 2)
+
+    def test_net_case_variants_keep_display_name(self):
+        from signoff.models import NetGraph, merge_case_variant_nets
+
+        graph = NetGraph({"GND": frozenset({("U1", "1")}), "gnd": frozenset({("U1", "2")})})
+        merged = merge_case_variant_nets(graph)
+        self.assertIn("GND", merged.nets)
+
+    def _pad(self, ref, pin, x, y, net="GND"):
+        from signoff.models import TOP, Pad
+
+        return Pad(net=net, refdes=ref, pin=pin, x=x, y=y, w=0.6, h=0.6, rotation=0.0, side=TOP)
+
+    def test_pin_alias_by_coordinate(self):
+        from signoff.check import _pin_aliases
+        from signoff.models import PadTable
+
+        ipc = PadTable(pads=[self._pad("RJ1", "T1", 10.0, 5.0), self._pad("RJ1", "T2", 12.0, 5.0)])
+        pcb = PadTable(pads=[self._pad("RJ1", "SHIELD0", 10.0, 5.0), self._pad("RJ1", "SHIELD1", 12.0, 5.0)])
+        aliases = _pin_aliases(ipc, pcb)
+        self.assertEqual(aliases[("RJ1", "T1")], "SHIELD0")
+        self.assertEqual(aliases[("RJ1", "T2")], "SHIELD1")
+
+    def test_pin_alias_ignores_matched_names(self):
+        from signoff.check import _pin_aliases
+        from signoff.models import PadTable
+
+        ipc = PadTable(pads=[self._pad("C1", "1", 0.0, 0.0)])
+        pcb = PadTable(pads=[self._pad("C1", "1", 0.0, 0.0)])
+        self.assertEqual(_pin_aliases(ipc, pcb), {})

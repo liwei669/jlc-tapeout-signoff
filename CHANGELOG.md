@@ -12,6 +12,41 @@
   2 块有条件通过、3 块 FAIL（证据明确）、1 块无铜几何明确报 `SIGNOFF_CRASH`；
   详见 `docs/evidence/more-boards.md`。
 
+## v0.12.0（2026-12-09）
+
+### 从开源平台下载真实旗舰工程并实测
+
+用官方扩展 API（`sys_FileManager.importProjectByProjectFile`）把 `.epro2` 归档导入本地离线工程，
+逐块导出后签核。样本：**11 铜层 / 1010 网络 / 6054 焊盘**的 RK3588 旗舰开发板（已量产并在售）。
+另一份下载工程经检查没有 PCB（现成模组 + 3D 打印外壳），返回 `NO_PCB_FOUND`，是正确结论。
+
+### 10 个 error → 0：三类真实导出缺口
+
+| 报错 | 根因 | 修复 |
+| --- | --- | --- |
+| `ARTWORK_PAD_OFFSET VIA3437` | 过孔测试点不是元件焊盘，铜环中心≠测试点坐标 | 采样专用点（`sampling_only` / `VIA*`）不参与焊盘覆盖/偏移/位置判定 |
+| `S1_S2_PIN_EXTRA/MISSING` ×8 | 同一焊盘两种命名：IPC-356 `T1..T4` vs pads.json `SHIELD0/SHIELD1` | 同器件内按坐标（≤0.15mm）建引脚别名，对账前映射 |
+| `S1_S2_TOPOLOGY_MISMATCH` | 同一网络两种大小写：`VCC_3V3_mipi1` vs `VCC_3V3_MIPI1` | 网络名比较大小写不敏感，比较前合并大小写变体 |
+
+修复后该板：`INDETERMINATE`（源侧 0 error；11 层平面层建模不可信 → 不可判），
+与"已量产在售"的事实一致。
+
+### 其它
+
+- `collect` 支持直接打开 `.epro2/.epro` 单文件归档（复制与哈希只针对该文件）；
+- 新增用例 4 个（网络名大小写合并、引脚别名按坐标、已匹配不产生别名）；
+- 证据记录：[oshwhub-flagship-board](docs/evidence/oshwhub-flagship-board.md)。
+
+### 回归
+
+| 项 | 结果 |
+| --- | --- |
+| 干净板 | `PASS`，0 条 |
+| 缺陷注入 | 40/40，`accepted=True` |
+| 单元测试 | 211 → **215** 全绿 |
+| 7 块成熟开源板 | 结论不变（LCD PASS / 2 PASS / 3 PASS_WITH_WARNINGS / 核心板 INDETERMINATE） |
+| 11 层旗舰板 | `INDETERMINATE`（修复前 FAIL 10 error） |
+
 ## v0.11.0（2026-12-09）
 
 第三阶段剩下的三项一次做完，并补上"与 EDA 侧交叉核对"的记录。

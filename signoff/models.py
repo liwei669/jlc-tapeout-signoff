@@ -429,6 +429,25 @@ class Report:
         )
 
 
+def merge_case_variant_nets(graph: "NetGraph | None") -> "NetGraph | None":
+    """把只差大小写的网络并成一个（原理图与 PCB 常用不同大小写表示同一网络）。
+
+    只做显示名归一，不改变连接关系；先出现的大小写作为显示名。
+    """
+    if graph is None:
+        return None
+    canonical: dict[str, str] = {}
+    merged: dict[str, set] = {}
+    for name, pins in graph.nets.items():
+        key = name.casefold()
+        display = canonical.setdefault(key, name)
+        merged.setdefault(display, set()).update(pins)
+    return NetGraph(
+        nets={name: frozenset(pins) for name, pins in merged.items()},
+        source=getattr(graph, "source", ""),
+    )
+
+
 def replace_image_features(image, convert) -> None:
     """逐个转换 image 的 flashes/draws/regions，并同步维护 sequence 的绘制顺序。
 
