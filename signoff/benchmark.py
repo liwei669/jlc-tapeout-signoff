@@ -54,6 +54,16 @@ EXPECTED_KIND_COUNTS = {
 }
 
 
+def _display_path(path) -> str:
+    """报告里显示样本路径：仓库内样本用相对路径，避免把本机绝对路径写进提交的文档。"""
+    target = Path(path)
+    root = Path(__file__).resolve().parent.parent
+    try:
+        return target.resolve().relative_to(root).as_posix()
+    except (ValueError, OSError):
+        return str(target)
+
+
 def acceptance_problems(summary: dict, *, kinds: set[str] | None = None) -> list[str]:
     """Fail closed on missing mutants, weak clean results, and missed diagnostics."""
     problems = []
@@ -183,7 +193,7 @@ def render_markdown(summary: dict) -> str:
     lines = [
         "# 缺陷注入基准",
         "",
-        f"- 样本：`{summary['package']}`",
+        f"- 样本：`{_display_path(summary['package'])}`",
         f"- 干净板结论：**{clean['verdict']}**，问题 {clean['findings']} 条（error/blocker {clean['error_or_blocker']} 条），耗时 {clean['runtime_ms']} ms",
         f"- 变异体：{summary['total']} 个，命中 {summary['detected']} 个，**召回率 {summary['recall'] * 100:.1f}%**",
         f"- 单板平均耗时：{summary['avg_runtime_ms']} ms",

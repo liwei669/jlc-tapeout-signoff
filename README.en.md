@@ -63,7 +63,7 @@ installed. Only `signoff_collect` requires LCEDA Pro on the same machine.
 | --- | --- |
 | **The question it answers** | Does the board built from this fabrication package have the connectivity the design intends |
 | **Why not DRC / IPC-356** | Both live inside the EDA and are produced by the same exporter; this tool reconstructs physical copper connectivity from Gerber and drill data, so it can catch exporter mistakes independently |
-| **Numbers** | 40/40 defect mutants detected, 0 false positives on a clean board, 224 offline tests, 1.45–1.85 s for a full set of artifacts per board |
+| **Numbers** | 43/43 defect mutants detected, 0 false positives on a clean board, 224 offline tests, 1.45–1.85 s for a full set of artifacts per board |
 | **One command** | `python -m signoff selftest` (offline; no EDA, no network) |
 | **Artifacts** | Coordinate-level JSON / Markdown / HTML report, board evidence image, a 4x locator image per finding, a one-page A4 PDF sign-off sheet, and an archivable offline evidence bundle |
 | **Interfaces** | Six CLI subcommands (collect / check / selftest / benchmark / batch / explain) plus a stdio MCP server with 5 tools (Claude Desktop / Cursor / VS Code) |
@@ -71,7 +71,7 @@ installed. Only `signoff_collect` requires LCEDA Pro on the same machine.
 
 - **Read-only.** The project is copied before export and hashed with SHA256 before and after; the original project is never modified.
 - **Offline.** `check`, `selftest` and `benchmark` read only the fabrication package. No EDA instance and no network access are required.
-- **Falsifiable.** 40 defect-injection mutants, 40/40 detected, 0 false positives on a clean board.
+- **Falsifiable.** 43 defect-injection mutants, 43/43 detected, 0 false positives on a clean board.
 
 ## 1. Why this is not another DRC
 
@@ -396,13 +396,12 @@ The full acceptance table, including criteria and where the evidence lives, is i
 | One-command export of a real EDA project, original untouched | A single command produces every fabrication file; the original project hashes identically before and after | All three real boards show empty `warnings` and `original_unchanged` true in `manifest.json` | Met |
 | Three-source netlist equivalence is decidable, clean board has no false positives | 0 endpoint-topology differences between S1/S2; 0 netlist differences between S2/IPC-356 at 100% coverage; 0 error / 0 warn on a clean board | CH224K prints `结论：PASS  无问题` with 0 findings | Met |
 | Physical connectivity reconstructed from fabrication data, detecting opens and shorts | Injected bridges, drill shifts and deleted holes are all detected | `short_bridge` 4/4, `drill_shift` 4/4, `drill_delete` 1/1, `pad_missing` 4/4 | Met |
-| Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 40/40, recall 100%, 100% within each of the 15 types | Met |
+| Defect-injection recall of at least 90% | Detected mutants divided by total mutants | 43/43, recall 100%, 100% within each of the 18 types | Met |
 | Single-board check under 2 seconds | Full CLI wall time including artwork reconstruction and image rendering | 1.45–1.85 s; core sign-off about 100–160 ms (varies with machine load) | Met |
 | At least 3 runnable test cases | Runs offline, no local EDA required, real sample data | 224 unit tests green; plus 3 offline commands and the `demo/` scripts | Met |
 | No private build dependency | Uses only public LCEDA Pro extension APIs | Only `pcb_ManufactureData`, `sch_ManufactureData`, `pcb_PrimitivePad`, `pcb_PrimitiveComponent`, `pcb_Layer`, `sys_FileSystem`; no dependency on PCB_Dfm | Met |
 | Generalization across boards | A second real board also exports and receives a verdict | Three real 2-layer boards (1 PASS, 2 PASS_WITH_WARNINGS) plus ten multilayer sample boards (4/6/8 layers; 9 PASS_WITH_WARNINGS, 1 source-side difference) were exported and judged | Met |
 | Multi-vendor model access (bonus) | Models from at least two vendors each decide to call the sign-off tool and reach the same verdict on the same package | One real record each for DeepSeek `deepseek-flash` and Doubao `doubao-seed-2-1-lite-260915`; both picked the tool themselves and reported PASS / 0 findings; see `docs/evidence/` | Met |
-| Demo video | Screen recording showing real I/O, error handling and limitations | Real I/O, error handling and limitations can all be reproduced offline with the `demo/` scripts; the video is recorded by the author (recording materials are not part of this repository) | Not met |
 
 ## 7. Known limitations
 

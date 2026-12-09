@@ -6,4 +6,4 @@
 入口：python -m signoff --help
 """
 
-__version__ = "0.15.2"
+__version__ = "0.15.3"
