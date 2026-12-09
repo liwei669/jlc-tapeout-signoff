@@ -86,9 +86,9 @@ def acceptance_problems(summary: dict, *, kinds: set[str] | None = None) -> list
     return problems
 
 
-def _run(data: PackageData, project: str):
+def _run(data: PackageData, project: str, include_regions: bool = False):
     t0 = time.time()
-    result = run_check_data(data, project=project, with_artwork=True)
+    result = run_check_data(data, project=project, with_artwork=True, include_regions=include_regions)
     return result, int((time.time() - t0) * 1000)
 
 
@@ -97,6 +97,7 @@ def run_benchmark(
     *,
     out_dir: Path | str | None = None,
     kinds: set[str] | None = None,
+    include_regions: bool = False,
 ) -> dict:
     data = load_package(package)
     mutants: list[Mutant] = build_mutants(data)
@@ -105,14 +106,14 @@ def run_benchmark(
     if kinds:
         mutants = [m for m in mutants if m.kind in kinds]
 
-    clean, clean_ms = _run(data, "clean")
+    clean, clean_ms = _run(data, "clean", include_regions)
     clean_bad = [f for f in clean.report.findings if f.severity in {"blocker", "error"}]
 
     records: list[dict] = []
     for mutant in mutants:
         mutant.apply()
         try:
-            result, ms = _run(data, mutant.name)
+            result, ms = _run(data, mutant.name, include_regions)
         finally:
             mutant.undo()
         codes = sorted({f.code for f in result.report.findings})

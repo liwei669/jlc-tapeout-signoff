@@ -50,6 +50,10 @@ class RasterConfig:
     max_pixels: int = 8_000_000
     # 0=自动（大板按层并行）、1=强制串行、N=指定进程数
     workers: int = 0
+    # 是否把 G36/G37 铺铜区域画进铜栅格。
+    # 默认 False：铺铜走"虚拟节点 + 网络归属"，避免重叠/负片写法导致假短路。
+    # 开启后连通性由几何决定（绘制顺序已按 sequence 保真），用于验证铺铜是否真的连通。
+    include_regions: bool = False
 
 
 @dataclass
@@ -741,7 +745,7 @@ def build_connectivity(
             result.warnings.append(f"按层并行栅格化不可用，已回退串行（原因：{exc}）")
     if not layer_results:
         for name in order:
-            mask, warns = rasterize(copper[name], tr, include_regions=False)
+            mask, warns = rasterize(copper[name], tr, include_regions=cfg.include_regions)
             labels, count = label_components(mask)
             layer_results[name] = (labels, count, tuple(warns))
     for name in order:

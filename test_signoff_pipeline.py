@@ -849,3 +849,38 @@ class SequenceOrderTest(unittest.TestCase):
         image = self._image()
         image.sequence = [image.flashes[0], image.regions[0]]
         self.assertTrue(self._has_copper_at_center(image))
+
+class RegionModelTest(unittest.TestCase):
+    """铺铜进栅格（几何模型）是默认；可用环境变量或参数回退到虚拟铺铜节点。"""
+
+    def setUp(self) -> None:
+        self.package = Path(__file__).resolve().parent / "signoff" / "fixtures" / "ch224k"
+
+    def test_default_is_geometry(self):
+        from signoff.check import check_with_guard
+
+        report = check_with_guard(self.package).report
+        self.assertEqual(report.stats.get("region_model"), "geometry")
+        self.assertEqual(report.verdict, "PASS")
+
+    def test_env_can_fall_back(self):
+        import os
+
+        from signoff.check import check_with_guard
+
+        old = os.environ.get("SIGNOFF_ARTWORK_REGIONS")
+        os.environ["SIGNOFF_ARTWORK_REGIONS"] = "0"
+        try:
+            report = check_with_guard(self.package).report
+        finally:
+            if old is None:
+                os.environ.pop("SIGNOFF_ARTWORK_REGIONS", None)
+            else:
+                os.environ["SIGNOFF_ARTWORK_REGIONS"] = old
+        self.assertEqual(report.stats.get("region_model"), "virtual_pours")
+
+    def test_explicit_flag_wins(self):
+        from signoff.check import check_with_guard
+
+        report = check_with_guard(self.package, include_regions=False).report
+        self.assertEqual(report.stats.get("region_model"), "virtual_pours")

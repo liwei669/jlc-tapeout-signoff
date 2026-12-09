@@ -127,6 +127,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             ignore_refdes=args.ignore_refdes,
             ignore_codes=args.ignore_code,
             profile=profile,
+            include_regions=getattr(args, "regions", None),
         )
     else:
         collected = collect_mod.collect(
@@ -149,6 +150,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             ignore_refdes=args.ignore_refdes,
             ignore_codes=args.ignore_code,
             profile=profile,
+            include_regions=getattr(args, "regions", None),
         )
 
     report = result.report
@@ -239,10 +241,16 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
 
     package = Path(args.target).resolve() if args.target else package_dir()
     print(f"基准样本：{package}")
-    summary = run_benchmark(package, out_dir=args.out or (package.parent / "benchmark"), kinds=set(args.kinds) if args.kinds else None)
+    summary = run_benchmark(
+        package,
+        out_dir=args.out or (package.parent / "benchmark"),
+        kinds=set(args.kinds) if args.kinds else None,
+        include_regions=getattr(args, "regions", None),
+    )
     clean = summary["clean"]
     print(
-        f"干净板：{clean['verdict']}  问题 {clean['findings']} 条  error/blocker {clean['error_or_blocker']} 条  {clean['runtime_ms']} ms"
+        f"干净板：{clean['verdict']}  问题 {clean['findings']} 条  "
+        f"error/blocker {clean['error_or_blocker']} 条  {clean['runtime_ms']} ms"
     )
     print(f"变异体：{summary['total']}  命中 {summary['detected']}  召回 {summary['recall'] * 100:.1f}%  平均 {summary['avg_runtime_ms']} ms")
     for kind, s in summary["by_kind"].items():
@@ -293,6 +301,19 @@ def build_parser() -> argparse.ArgumentParser:
         "multilayer=多层板（跨层按全通孔假设并登记不可判）",
     )
     k.add_argument(
+        "--regions",
+        dest="regions",
+        action="store_true",
+        default=None,
+        help="强制用几何模型：把铺铜区域按绘制顺序画进铜栅格（默认已是几何模型）",
+    )
+    k.add_argument(
+        "--no-regions",
+        dest="regions",
+        action="store_false",
+        help="回退到旧的虚拟铺铜节点模型（铺铜不进栅格），用于对比历史结论",
+    )
+    k.add_argument(
         "--resolution",
         type=float,
         default=None,
@@ -328,6 +349,10 @@ def build_parser() -> argparse.ArgumentParser:
     b = sub.add_parser("benchmark", help="缺陷注入基准：召回/误报/耗时")
     b.add_argument("target", nargs="?", default=None, help="制造包目录（默认用内置样本）")
     b.add_argument("--out", default=None)
+    b.add_argument(
+        "--regions", dest="regions", action="store_true", default=None, help="强制几何模型跑基准（默认已是）"
+    )
+    b.add_argument("--no-regions", dest="regions", action="store_false", help="回退虚拟铺铜模型跑基准")
     b.add_argument("--kinds", nargs="*", default=None, help="只跑指定变异类型")
     b.set_defaults(func=cmd_benchmark)
 

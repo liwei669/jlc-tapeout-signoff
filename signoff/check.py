@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import fnmatch
 import math
+import os
 import re
 import time
 import traceback
@@ -1548,7 +1549,12 @@ def run_check_data(
     ignore_refdes: list[str] | None = None,
     ignore_codes: list[str] | None = None,
     profile: str = "auto",
+    include_regions: bool | None = None,
 ) -> CheckResult:
+    if include_regions is None:
+        # 默认用几何模型（铺铜进栅格）；SIGNOFF_ARTWORK_REGIONS=0 可回退到虚拟铺铜节点
+        env_value = os.environ.get("SIGNOFF_ARTWORK_REGIONS", "")
+        include_regions = env_value.strip().lower() not in {"0", "false", "no", "off"}
     report = Report(project=project or "package")
     stats: dict = {}
     images = data.images
@@ -1564,6 +1570,7 @@ def run_check_data(
             "ipc_records": len(data.ipc_raw.pads) if data.ipc_raw else 0,
             "ipc_pins": len(ipc.pads) if ipc else 0,
             "ipc_vias": len(data.ipc_vias.pads) if data.ipc_vias else 0,
+            "region_model": "geometry" if include_regions else "virtual_pours",
             "pcb_pads": len(pads.pads) if pads else 0,
             "s1_nets": len(s1.nets) if s1 else 0,
             "s1_pins": len(s1.pins()) if s1 else 0,
@@ -1674,7 +1681,10 @@ def run_check_data(
 
     # 物理真值
     if with_artwork and ipc:
-        raster_config = raster.RasterConfig(resolution_mm=resolution_mm) if resolution_mm else None
+        raster_config = raster.RasterConfig(
+        resolution_mm=resolution_mm or 0.05,
+        include_regions=include_regions,
+    )
         conn = _timed(
             stats,
             "artwork",
@@ -1837,6 +1847,7 @@ def run_check(
     ignore_refdes: list[str] | None = None,
     ignore_codes: list[str] | None = None,
     profile: str = "auto",
+    include_regions: bool | None = None,
 ) -> CheckResult:
     package = Path(package)
     data = load_package(package)
@@ -1849,6 +1860,7 @@ def run_check(
         ignore_refdes=ignore_refdes,
         ignore_codes=ignore_codes,
         profile=profile,
+        include_regions=include_regions,
     )
     result.package = package
     return result
