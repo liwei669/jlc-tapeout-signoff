@@ -1149,3 +1149,46 @@ class ManifestVersionTest(unittest.TestCase):
         from signoff.collect import manifest_version
 
         self.assertEqual(manifest_version(), signoff.__version__)
+
+class RegressionLabelsTest(unittest.TestCase):
+    """仓库里的 25 板回归标签必须脱敏、可被 board_regression 直接消费。"""
+
+    FORBIDDEN = (
+        "STM32",
+        "HelloWord",
+        "RA6E2",
+        "SF32",
+        "黄山派",
+        "地奇星",
+        "电子竞赛",
+        "智能送药",
+        "Keyboard",
+        "RGY",
+        "K210",
+        "立创",
+    )
+
+    def test_labels_schema_and_desensitized(self):
+        import json
+        import re
+        from pathlib import Path
+
+        path = Path(__file__).parent / "tools" / "regression" / "board-labels-25.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(len(data), 25)
+        valid = {"PASS", "PASS_WITH_WARNINGS", "INDETERMINATE", "FAIL"}
+        for key, item in data.items():
+            self.assertRegex(key, r"^board-[0-9a-f]{64}$")
+            self.assertIn(item["expect"], valid)
+            self.assertTrue(item["note"].strip(), key)
+            for token in self.FORBIDDEN:
+                self.assertNotIn(token, item["note"], f"{key} 的 note 泄漏了工程名 {token}")
+            # 位号形态（R12 / C3 / U1.2）也不应出现
+            self.assertIsNone(
+                re.search(r"(?<![A-Za-z0-9])[A-Z]{1,3}\d{1,3}(?:\.\d+)?(?![A-Za-z0-9])", item["note"]),
+                f"{key} 的 note 含位号形态",
+            )
+        counts: dict[str, int] = {}
+        for item in data.values():
+            counts[item["expect"]] = counts.get(item["expect"], 0) + 1
+        self.assertEqual(counts, {"PASS": 5, "PASS_WITH_WARNINGS": 9, "INDETERMINATE": 11})

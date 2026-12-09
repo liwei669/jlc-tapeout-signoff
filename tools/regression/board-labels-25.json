@@ -1,0 +1,102 @@
+{
+  "board-03631a3be307c59ffbdf1593281d4eecd8af0ac87f997d6d06e43fbb355768c0": {
+    "expect": "PASS",
+    "note": "无缺陷；info 仅为 BOM 排除与多 Board 范围说明"
+  },
+  "board-fc9ada890d7a86b5048dfb76b4c962c9dda915eab50ecce5e77897adf4944be9": {
+    "expect": "INDETERMINATE",
+    "note": "4 层 mega_short 门控降级，物理连通性需人工复核铺铜"
+  },
+  "board-f4a11b2feebbe8ab93fefbecc1544485f4010ead5110282a81af85753f6da4f9": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "位号重复，需重新编号后复签"
+  },
+  "board-2d511eec57df54ab4f99a454b8e20f9e0612a516c0df417567fa2212c9c343ad": {
+    "expect": "PASS",
+    "note": "源侧按板裁剪后仅 1 网络落在本板"
+  },
+  "board-fbf03f8b4ab2dbfdbbfecb2a87170f39a9977a06fab402472a6163767db39cc9": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "位号重复；CPL 位姿属性差异为 info"
+  },
+  "board-d717cceadac233743be9eaf20233813f97afbde4da61c164017d26576c9634d4": {
+    "expect": "PASS",
+    "note": "无缺陷"
+  },
+  "board-9342eb8bc2f65b443f6ec9083795a2d2e33b63d1d47db01acc401294c24ae819": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "位号重复"
+  },
+  "board-b63f54ccff73fbc3d5fd0edc855ac16030419fbf8217d67cfbd711d0a4b3ba42": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "区域绘制焊盘误报（IPC 缺尺寸 + 钻孔档位缺失），修复后应只余 CPL 位姿 info"
+  },
+  "board-1c8ce1330e4bdc66f6f232881de0491bdb240cd11e1dc75166a137b108a57f22": {
+    "expect": "PASS",
+    "note": "37 个焊盘坐标不一致已定位为工具侧 IPC-356 单位反推缺陷（过孔进入跨度计算，整板缩小 2.54 倍），v0.15.1 从根因修复；该板四源逐项一致、无残留告警，故期望由 PASS_WITH_WARNINGS 修正为 PASS"
+  },
+  "board-3587c0f333229a81984d911f7b68145d4af4866b6a04ca582eb5e1c7605f90af": {
+    "expect": "INDETERMINATE",
+    "note": "机械板无带位号焊盘，修复 KeyError 后应为 INDETERMINATE"
+  },
+  "board-cc21e1f3e94c63be257bf096409c7a0a3e82692106959e61defe959a6b7daa27": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "单源网络与 4 层假设需确认；含区域绘制焊盘 info"
+  },
+  "board-0898cd4cf451374fcfc58d888e0ad43ea332e9e990e764dc81a8fbb9ddcaaa25": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "单源网络 3 条 + 引脚缺失 1 条 + artwork 短路 1 条待确认"
+  },
+  "board-bce0078ed4437fd9986e61712fdbad5cee174afe723741d1d3c11d153bf38365": {
+    "expect": "INDETERMINATE",
+    "note": "机械板无带位号焊盘，修复 KeyError 后应为 INDETERMINATE"
+  },
+  "board-c0cab1a89c29362b662deffd80a059dce5c86c29bed17d953eee7b3abd0b11c4": {
+    "expect": "INDETERMINATE",
+    "note": "孔跨网络比例 0.702 触发门控；封装原点待确认"
+  },
+  "board-82c2f332749563d2db2a5645067760cb373559a3a4d9ea4a5e93df88c6f4f390": {
+    "expect": "INDETERMINATE",
+    "note": "本板位号裁剪后 0 网络，源侧按范围跳过"
+  },
+  "board-eaeec5b430d7f08ef7b88073a3621aba5ddbf2ba5892916cc5e414db59c8edb0": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "唯一源侧按板裁剪 6/6 通过的板"
+  },
+  "board-31edd1677080eac5e125d72d244b218b09b508de4ac50695e61ffc530c38b627": {
+    "expect": "INDETERMINATE",
+    "note": "IPC 覆盖 88.9%；mega_short 门控"
+  },
+  "board-d37acb813d364c69700c5ee05724e2fc310555f22cf6c0425914200424e1ab62": {
+    "expect": "INDETERMINATE",
+    "note": "CPL 整体 -341.4/-3.9mm 为拼板原点差异，需确认基准后重导"
+  },
+  "board-56d246e94b1ce53d39dbb1832764b4988f6dc58c552803390c9c4716017a8ff5": {
+    "expect": "INDETERMINATE",
+    "note": "与另一块同型板同构，同一 CPL 偏移与门控"
+  },
+  "board-905b4d5133fbc8947bb2f84d8824b4804cc7160ea7e3e786785e5fec134234aa": {
+    "expect": "INDETERMINATE",
+    "note": "mega_short 门控；CPL 位置差 0.499mm"
+  },
+  "board-f7eb0a7d6e5112bf545a1cd9fe494bcfa0755334fcaafc8d7b4766b40af36552": {
+    "expect": "INDETERMINATE",
+    "note": "multi_net_short 门控（7 网络连成一块铜）"
+  },
+  "board-a9696fb0e1ea3156f85fd8dee24220190f2ce148f4d7df84bbb661e75bac979d": {
+    "expect": "PASS",
+    "note": "源侧按板裁剪后本板 0 网络，状态为不适用，不阻止 PASS（v0.15.1 口径）"
+  },
+  "board-1ea9ca2a846c2a0069a887161823c1cd49a22e0f3e8f0581eb4c1359b9effde6": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "CPL 位置差 1.664mm，需确认封装原点"
+  },
+  "board-d885e0320dabf3048a259fdc0ada221253e4089422c901bf591a96f0458df67c": {
+    "expect": "PASS_WITH_WARNINGS",
+    "note": "CPL 位置差 10.473mm，需确认封装原点"
+  },
+  "board-fdf7ebc421ab98b184bf4f20c85ad4f9a83ecfcaf0bd3fe07abb7b92d9c3c3b0": {
+    "expect": "INDETERMINATE",
+    "note": "mega_short 门控 0.6244；4 条 artwork 短路已降 info"
+  }
+}
