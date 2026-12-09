@@ -63,10 +63,10 @@ MCP 配置（Claude Desktop / Cursor / VS Code 通用，路径换成实际值）
 | --- | --- |
 | **它回答什么问题** | 交给板厂的这包制造文件，做出来的板子连接是不是设计意图那个样子 |
 | **和 DRC / IPC-356 的区别** | 那两个都在 EDA 内部、由同一个导出器生成；本工具从 Gerber/钻孔反推物理铜连通性，导出器错时能独立发现 |
-| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、215 个离线用例、单板完整产物 1.45–1.85s |
+| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、217 个离线用例、单板完整产物 1.45–1.85s |
 | **一条命令** | `python -m signoff selftest`（离线，不需要 EDA，不需要联网） |
 | **产物** | 带坐标的 JSON/Markdown/HTML 报告、板面证据图、每条问题的 4 倍放大定位图、一页 A4 签核单 PDF、可归档的离线证据包 |
-| **最近更新** | v0.13.0：焊盘偏移改为以 Gerber 闪光坐标为准，11 层旗舰板告警 162 → 6、8 层样例 FAIL → INDETERMINATE；记录见 [oshwhub-flagship-board](docs/evidence/oshwhub-flagship-board.md) |
+| **最近更新** | v0.14.0：S1↔S2 拓扑差异按「对称差」判定（引脚号缺失只提示、真实差异仍报错）、CPL 跳过结构件；平面层建模记录一次可复现的负结果（按铜占比排除会误删信号层，暂不启用） |
 | **接口** | CLI 六条子命令（collect / check / selftest / benchmark / batch / explain）+ stdio MCP 服务 5 个工具（Claude Desktop / Cursor / VS Code 可直接接） |
 
 - **只读**：导出前复制工程副本，前后各做一次 SHA256 快照，原工程零改动。
@@ -310,7 +310,7 @@ S3 的物理反推：
 | 结论 | PASS |
 | error / blocker / warn | 0 / 0 / 0 |
 | 两源一致性 | S1 与 S2 端点拓扑 0 条差异；S2 与 IPC-356 覆盖率 100%（51/51），网表对账与坐标核对均 0 条差异 |
-| 核心签核耗时 | 复跑约 100 到 160ms（优化闪光索引、铺铜批量判定后；此前 215 到 245ms，随机器负载浮动） |
+| 核心签核耗时 | 复跑约 100 到 160ms（优化闪光索引、铺铜批量判定后；此前 217 到 245ms，随机器负载浮动） |
 | 完整 CLI 耗时 | 1.45 到 1.85s（含 `board.png`、定位图与一页签核单 PDF；受机器负载影响） |
 
 耗时分解写在 `report.json` 的 `stats` 里（`artwork_ms`、`topology_s1_s2_ms`、`pad_positions_ms` 等）；机器负载会影响绝对耗时，结论与召回在复跑中不变。
@@ -375,7 +375,7 @@ S3 的物理反推：
 ```text
 结论：FAIL   error=53 warn=102
   [error  ] ARTWORK_PAD_POSITION       C1.2           @(8.35,4.78) 焊盘 C1.2 的 Gerber 闪光位置与 IPC 坐标相差 0.201mm（层偏/坐标导错）
-  [error  ] ARTWORK_PAD_POSITION       C1.1           @(9.75,4.78) 焊盘 C1.1 的 Gerber 闪光位置与 IPC 坐标相差 0.215mm（层偏/坐标导错）
+  [error  ] ARTWORK_PAD_POSITION       C1.1           @(9.75,4.78) 焊盘 C1.1 的 Gerber 闪光位置与 IPC 坐标相差 0.217mm（层偏/坐标导错）
 ```
 
 ### 5.6 证据图
@@ -459,7 +459,7 @@ python -m signoff collect "<工程.eprj3>" --out out/signoff --pcb "v1.2.1PCB"
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 40/40，召回 100%，15 种类型分类型均 100% | 已达成 |
 | 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.85s；核心签核约 100 到 160ms（随机器负载浮动） | 已达成 |
 | 全新克隆可复现 | 新克隆 + 新 venv + `pip install -r requirements.txt` 后，测试/自检/基准/签核/批量/证据包全部跑通 | 独立临时目录实测通过（89 文件、1.61 MB），记录见 `docs/evidence/fresh-clone-check.md` | 已达成 |
-| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 215 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
+| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 217 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出并给出判定，另有 4 层板实测 | 三块 2 层真实板 + 十块多层样例板 + 两块成熟开源板（7 个 Board）均完成导出与判定；多 Board 逐块导出见 §5.9 | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |

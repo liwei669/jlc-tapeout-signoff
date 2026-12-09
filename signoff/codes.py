@@ -161,6 +161,12 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "PCB 焊盘上有这个位号，BOM 里缺失：会漏贴。",
         "hint": "补齐 BOM 位号或标记不贴（DNP）。"
     },
+    "PLANE_LAYER_UNMODELED": {
+        "category": "artwork 物理连通",
+        "severity": "info",
+        "meaning": "整层铺铜的内层平面（铜占板面比例过高）不参与连通性模型；这些层的负片/挖空语义尚不能可靠建模，本次不判定，信号层结论不受影响。",
+        "hint": "需要判断平面层时，人工在 Gerber 查看器核对平面分割与热焊盘。"
+    },
     "HOLE_SPAN_UNKNOWN": {
         "category": "叠层与工艺",
         "severity": "info",

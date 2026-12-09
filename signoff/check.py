@@ -910,10 +910,23 @@ def _check_topology(s1: NetGraph, s2: NetGraph) -> list[Finding]:
         renamed = bool({e.refdes for e in diff.endpoints} & unmapped_refs) or bool(diff.unmapped_refdes)
         # S2 侧引脚号有时导出成"*"或空（2 脚阻容/连接器常见）：无法逐脚对账，
         # 这类端点差异不能算"接错"，降为提示并注明是引脚号导出缺失。
-        # 只有"差异端点全部是 * / 空"时才降级：只要有真实引脚号差异，仍按接错处理
-        wildcard = bool(diff.endpoints) and all(
-            str(getattr(e, "pin", "")) in ("", "*") for e in diff.endpoints
-        )
+        # 引脚号导出为 * / 空的位号：这些位号在另一侧可能用真实引脚号，二者无法逐脚比。
+        # 用"两侧引脚集合的对称差"判断：只有差异端点全部落在这种位号上时才降级。
+        other_graph = s2 if diff.side == "S1" else s1
+        this_graph = s1 if diff.side == "S1" else s2
+        wildcard_refs = {
+            ref
+            for graph in (s1, s2)
+            for ref, pin in graph.pins()
+            if str(pin) in ("", "*")
+        }
+        mine = set(this_graph.nets.get(diff.net) or ())
+        theirs = set(other_graph.nets.get(diff.net) or ())
+        sym_diff = (mine - theirs) | (theirs - mine)
+        def _ref_of(pin):
+            return str(getattr(pin, "refdes", pin[0] if isinstance(pin, (tuple, list)) else pin))
+
+        wildcard = bool(sym_diff) and all(_ref_of(e) in wildcard_refs for e in sym_diff)
         severity = "error" if (same_name and not renamed and not wildcard) else "warn"
         shown = "、".join(str(e) for e in sorted(diff.endpoints, key=str)[:8])
         findings.append(
@@ -923,7 +936,7 @@ def _check_topology(s1: NetGraph, s2: NetGraph) -> list[Finding]:
                 message=(
                     f"网络 {diff.net} 在 {diff.side} 侧的端点集合与另一侧不一致"
                     + (
-                        "（有端点的引脚号导出为 * / 空，无法逐脚对账，需人工确认）"
+                        "（涉及位号的引脚号导出为 * / 空，无法逐脚对账，需人工确认）"
                         if wildcard
                         else ""
                     )
@@ -1502,7 +1515,9 @@ def _is_symmetric_180(ref: str, comp, diff: float) -> bool:
     return bool(_SYMMETRIC_2PAD.search(digest))
 
 
-def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None, duplicates: dict[str, int] | None = None) -> list[Finding]:
+def _check_cpl_vs_board(
+    cpl: PlacementTable, board, pads=None, duplicates: dict[str, int] | None = None, mechanical_refs: set[str] | None = None
+) -> list[Finding]:
     """贴片文件 vs PCB 器件位姿：位号/坐标/旋转/板面四项对账。
 
     这是 S4 的核心对账——CPL 和器件位姿是两条独立导出路径，
@@ -1510,10 +1525,15 @@ def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None, duplicates: dict[
     """
     findings: list[Finding] = []
     dup = duplicates or {}
+    mechanical = mechanical_refs or set()
     comps = board.by_refdes() if board is not None else {}
     placements = cpl.by_refdes()
     # 重复位号由 _check_cpl_instances 按物理实例单独处理，这里跳过，避免"取最后一个"
     for ref in dup:
+        comps.pop(ref, None)
+        placements.pop(ref, None)
+    # 结构件（安装孔/定位孔）：贴片坐标本来就以孔位为准，不参与位置/旋转/板面校验
+    for ref in mechanical:
         comps.pop(ref, None)
         placements.pop(ref, None)
     for ref in sorted(set(comps) - set(placements)):
@@ -1961,7 +1981,11 @@ def run_check_data(
         stats["board_components"] = len(data.components.components)
         if data.cpl:
             report.findings.extend(
-        _timed(stats, "cpl_vs_board", lambda: _check_cpl_vs_board(data.cpl, data.components, data.pads, duplicates))
+        _timed(
+            stats,
+            "cpl_vs_board",
+            lambda: _check_cpl_vs_board(data.cpl, data.components, data.pads, duplicates, mechanical_refs),
+        )
     )
         if data.bom:
             report.findings.extend(_check_bom_vs_board(data.bom, data.components, device_roles))

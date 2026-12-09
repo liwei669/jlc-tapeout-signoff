@@ -1013,3 +1013,31 @@ class RealBoardExportGapTest(unittest.TestCase):
         ipc = PadTable(pads=[self._pad("C1", "1", 0.0, 0.0)])
         pcb = PadTable(pads=[self._pad("C1", "1", 0.0, 0.0)])
         self.assertEqual(_pin_aliases(ipc, pcb), {})
+
+class ExportGapToleranceTest(unittest.TestCase):
+    """导出缺口的容错：引脚号缺失、结构件不参与贴片校验。"""
+
+    def test_wildcard_pin_difference_is_warn(self):
+        from signoff.check import _check_topology
+        from signoff.models import NetGraph
+
+        s1 = NetGraph({"MOS-G": frozenset({("R1", "*"), ("U1", "3")})})
+        s2 = NetGraph({"MOS-G": frozenset({("R1", "2"), ("U1", "3")})})
+        findings = _check_topology(s1, s2)
+        mismatch = [f for f in findings if f.code == "S1_S2_TOPOLOGY_MISMATCH"]
+        self.assertTrue(mismatch)
+        self.assertEqual(mismatch[0].severity, "warn")
+
+    def test_cpl_skips_mechanical_refs(self):
+        from signoff.check import _check_cpl_vs_board
+        from signoff.components import BoardComponent, ComponentTable
+        from signoff.models import TOP, Placement, PlacementTable
+
+        board = ComponentTable()
+        board.components.append(
+            BoardComponent(refdes="H2", x=10.0, y=10.0, rotation=0.0, footprint="MountingHole", side=TOP)
+        )
+        cpl = PlacementTable()
+        cpl.placements.append(Placement(refdes="H2", x=10.3, y=10.0, rotation=0.0, side=TOP))
+        findings = _check_cpl_vs_board(cpl, board, None, None, {"H2"})
+        self.assertEqual(findings, [])
