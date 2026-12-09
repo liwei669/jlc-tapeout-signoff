@@ -22,7 +22,7 @@ pip install -r requirements.txt
 python -m signoff --version
 ```
 
-最后一行应打印 `tapeout-signoff 0.6.0`。装依赖时如果卡在下载，换国内镜像：
+最后一行应打印 `tapeout-signoff 0.6.1`。装依赖时如果卡在下载，换国内镜像：
 `pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple`。
 
 ## 2. 先不打开 EDA：离线跑一遍（约 2 分钟）

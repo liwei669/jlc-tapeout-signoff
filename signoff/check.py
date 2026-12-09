@@ -1592,7 +1592,10 @@ def run_check_data(
     # 角色分类：先判断"这是什么"，再决定要不要检查。拿不准的不硬判。
     device_roles = roles.classify_table(data.components)
     device_roles = roles.classify_pads(pads, device_roles)
-    mechanical_refs = {ref for ref, role in device_roles.items() if role.role == roles.MECHANICAL}
+    # 不逐焊盘判定的位号：结构件（孔环不是焊盘）+ 身份不足（UNKNOWN，焊盘号缺失无法逐脚核对）
+    mechanical_refs = {
+        ref for ref, role in device_roles.items() if role.role in (roles.MECHANICAL, roles.UNKNOWN_ROLE)
+    }
 
     # 钻孔 vs 焊盘：独立几何证据，不受 artwork 门控影响；需要先有角色分类才能跳过结构孔
     if data.drills:

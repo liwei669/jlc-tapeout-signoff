@@ -47,22 +47,25 @@ class RoleClassificationTest(unittest.TestCase):
         self.assertFalse(role.in_bom)
         self.assertFalse(role.checks_pad_completeness)
 
-    def test_structural_footprint_by_empty_pad_numbers(self):
+    def test_empty_pad_numbers_are_unknown_not_mechanical(self):
+        """"焊盘号全空"只说明身份信息不足，不能据此断定是结构件（模块封装也长这样）。"""
         role = roles.classify_device("MH3", "", pads=[("MH3", ""), ("MH3", ""), ("MH3", "")])
-        self.assertEqual(role.role, roles.MECHANICAL)
+        self.assertEqual(role.role, roles.UNKNOWN_ROLE)
+        self.assertFalse(role.in_bom)
+        self.assertFalse(role.checks_pad_completeness)
 
     def test_normal_part_is_electrical(self):
         role = roles.classify_device("R57", "R0402", pads=[("R57", "1"), ("R57", "2")])
         self.assertEqual(role.role, roles.ELECTRICAL)
         self.assertTrue(role.in_bom)
 
-    def test_module_without_pad_numbers_is_not_electrical(self):
-        """68 脚模块焊盘全无编号：无法逐焊盘核对身份，保守归到结构件角色（不逐焊盘判缺陷）。
+    def test_module_without_pad_numbers_is_unknown(self):
+        """68 脚模块焊盘全无编号：无法逐焊盘核对身份 -> UNKNOWN（只记录、不判缺陷）。
 
         它仍然会被 footprint 级整体匹配检查（ARTWORK_FOOTPRINT_POSITION）。
         """
         role = roles.classify_device("U1", "SF32LB52", pads=[("U1", "")] * 68)
-        self.assertEqual(role.role, roles.MECHANICAL)
+        self.assertEqual(role.role, roles.UNKNOWN_ROLE)
         self.assertFalse(role.checks_pad_completeness)
 
     def test_testpoint_refdes(self):

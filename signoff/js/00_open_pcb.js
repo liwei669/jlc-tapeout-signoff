@@ -63,27 +63,75 @@ if (!pcbs.length && boards.length) {
 
 if (!pcbs.length) throw new Error("NO_PCB_FOUND");
 
+// 严格选板：精确匹配优先；模糊匹配命中多个必须报歧义，不能默默取第一个。
+// 返回 { item, error, candidates }
 function pick(list, want) {
-  if (!list.length) return null;
-  if (!want) return list[0];
+  if (!list.length) return { item: null, error: "EMPTY" };
+  if (!want) return { item: list[0] };
   const exact = list.filter(function (item) {
     return (item.name || "") === want;
   });
-  if (exact.length) return exact[0];
+  if (exact.length === 1) return { item: exact[0] };
+  if (exact.length > 1) return { item: null, error: "AMBIGUOUS", candidates: exact };
   const contains = list.filter(function (item) {
     return (item.name || "").indexOf(want) >= 0 || want.indexOf(item.name || "--") >= 0;
   });
-  if (contains.length) return contains[0];
-  return null;
+  if (contains.length === 1) return { item: contains[0] };
+  if (contains.length > 1) return { item: null, error: "AMBIGUOUS", candidates: contains };
+  return { item: null, error: "NOT_FOUND", candidates: list };
 }
 
-const chosenPcb = pick(pcbs, wantPcb);
-if (!chosenPcb) {
-  o.error = "PCB_NOT_FOUND";
+function names(list) {
+  return list.map(function (item) {
+    return item.name || "";
+  });
+}
+
+let chosenBoard = null;
+if (wantBoard) {
+  const boardPick = pick(boards, wantBoard);
+  if (boardPick.error) {
+    o.error = boardPick.error === "AMBIGUOUS" ? "BOARD_AMBIGUOUS" : "BOARD_NOT_FOUND";
+    o.requestedBoard = wantBoard;
+    o.availableBoards = names(boards);
+    o.candidates = names(boardPick.candidates || []);
+    return o;
+  }
+  chosenBoard = boardPick.item;
+  o.chosenBoard = { uuid: chosenBoard.uuid, name: chosenBoard.name };
+  // 先打开目标 Board，再枚举它下面的 PCB（多 Board 工程里 PCB 属于各自的 Board）
+  await safe(function () {
+    return eda.dmt_EditorControl.openDocument(chosenBoard.uuid);
+  });
+  for (let i = 0; i < 40; i += 1) {
+    const listed = (await safe(function () {
+      return eda.dmt_Pcb.getAllPcbsInfo();
+    }, [])) || [];
+    if (listed.length) {
+      pcbs = listed;
+      break;
+    }
+    await new Promise(function (r) {
+      setTimeout(r, 500);
+    });
+  }
+  const inBoard = pcbs.filter(function (item) {
+    const parent = item.parentBoardName || item.boardName || "";
+    return parent && parent === chosenBoard.name;
+  });
+  if (inBoard.length) pcbs = inBoard;
+}
+
+const pcbPick = pick(pcbs, wantPcb);
+if (pcbPick.error) {
+  o.error = pcbPick.error === "AMBIGUOUS" ? "PCB_AMBIGUOUS" : "PCB_NOT_FOUND";
   o.requested = wantPcb;
-  o.available = o.pcbs;
+  o.requestedBoard = wantBoard || "";
+  o.available = names(pcbs);
+  o.candidates = names(pcbPick.candidates || []);
   return o;
 }
+const chosenPcb = pcbPick.item;
 o.chosenPcb = { uuid: chosenPcb.uuid, name: chosenPcb.name };
 
 const tab = await eda.dmt_EditorControl.openDocument(chosenPcb.uuid);
@@ -97,4 +145,17 @@ const cur = await safe(function () {
 });
 o.current = cur ? { uuid: cur.uuid, name: cur.name, board: cur.parentBoardName } : null;
 if (!o.current) throw new Error("CURRENT_PCB_UNKNOWN");
+// 身份校验：请求的 PCB 必须就是当前打开的 PCB，否则后续所有导出都会配错板
+if (String(o.current.uuid) !== String(chosenPcb.uuid)) {
+  o.error = "PCB_IDENTITY_MISMATCH";
+  o.requested = chosenPcb.name;
+  o.actual = o.current;
+  return o;
+}
+if (chosenBoard && o.current.board && o.current.board !== chosenBoard.name) {
+  o.error = "PCB_BOARD_MISMATCH";
+  o.requestedBoard = chosenBoard.name;
+  o.actualBoard = o.current.board;
+  return o;
+}
 return o;

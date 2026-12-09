@@ -26,7 +26,7 @@ MECHANICAL_FOOTPRINT_PATTERNS = (
 _MECHANICAL_RE = re.compile("|".join(MECHANICAL_FOOTPRINT_PATTERNS), re.I)
 
 # 测试点/测量点的位号习惯
-_TESTPOINT_REFDES = re.compile(r"^(tp|mt|test|tp\d|t\d{2,})$", re.I)
+_TESTPOINT_REFDES = re.compile(r"^(tp|mt|test)\d{0,3}$", re.I)
 # 安装孔位号习惯（M1、MH1、H1、FH1）
 _MOUNT_REFDES = re.compile(r"^(m|mh|fh|h)\d{1,3}$", re.I)
 
@@ -58,7 +58,8 @@ class DeviceRole:
         """是否应该出现在 BOM 里。"""
         if not self.add_into_bom:
             return False
-        return self.role not in (MECHANICAL, TESTPOINT)
+        # UNKNOWN = 身份信息不足：只记录，不参与 BOM 判定
+        return self.role not in (MECHANICAL, TESTPOINT, UNKNOWN_ROLE)
 
     @property
     def checks_pad_completeness(self) -> bool:
@@ -66,7 +67,8 @@ class DeviceRole:
 
         结构孔的铜环不是可焊焊盘，逐焊盘找闪光必然误报。
         """
-        return self.role != MECHANICAL
+        # 结构孔与身份不足（UNKNOWN）都不逐焊盘判缺陷
+        return self.role not in (MECHANICAL, UNKNOWN_ROLE)
 
     def as_dict(self) -> dict:
         return {
@@ -116,14 +118,16 @@ def classify_device(
     if _TESTPOINT_REFDES.match(refdes) and not has_numbers:
         return DeviceRole(refdes, TESTPOINT, footprint, add_into_bom, "位号像测试点且无焊盘号")
 
-    # 多个焊盘但全部没有焊盘号：典型的结构孔/屏蔽框（有铜环、无可焊焊盘）
+    # 多个焊盘但全部没有焊盘号：可能是结构孔，也可能是模块封装（如 68 脚植球模块）。
+    # 只有封装名给出机构证据时才判 MECHANICAL，否则按"身份信息不足"处理：
+    # 不逐焊盘判缺陷，也不当成结构件放过。
     if len(numbers) >= 2 and not has_numbers:
         return DeviceRole(
             refdes,
-            MECHANICAL,
+            UNKNOWN_ROLE,
             footprint,
             add_into_bom,
-            f"{len(numbers)} 个焊盘都没有焊盘号（结构孔特征）",
+            f"{len(numbers)} 个焊盘都没有焊盘号（身份信息不足，无法逐脚核对）",
         )
 
     if empty_count and not has_numbers and len(numbers) == 1:
@@ -166,7 +170,7 @@ def classify_pads(pads, roles: dict[str, DeviceRole] | None = None) -> dict[str,
             continue
         numbers = [str(getattr(p, "pin", "") or "").strip() for p in items]
         if len(items) >= 2 and not any(numbers):
-            roles[refdes] = DeviceRole(refdes, MECHANICAL, "", True, f"{len(items)} 个焊盘都无焊盘号")
+            roles[refdes] = DeviceRole(refdes, UNKNOWN_ROLE, "", True, f"{len(items)} 个焊盘都无焊盘号（身份不足）")
         elif not any(numbers) and _TESTPOINT_REFDES.match(refdes):
             roles[refdes] = DeviceRole(refdes, TESTPOINT, "", True, "位号像测试点")
         elif not any(numbers) and _MOUNT_REFDES.match(refdes):

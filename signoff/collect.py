@@ -347,10 +347,27 @@ def collect(
             _render_js("00_open_pcb.js", package_dir, selector),
             work_dir=work_dir,
         )
-        if info.get("error") == "PCB_NOT_FOUND":
-            available = "、".join(item.get("name", "") for item in (info.get("available") or []))
+        selector_error = info.get("error")
+        if selector_error == "PCB_AMBIGUOUS" or selector_error == "BOARD_AMBIGUOUS":
+            candidates = "、".join(info.get("candidates") or [])
             raise CollectError(
-                f"没有找到指定的 PCB：{pcb or board}；可选：{available}",
+                f"指定的名称匹配到多个候选（{selector_error}）：{candidates}；请写成完整名称",
+                step="open_pcb",
+                detail=json.dumps(info, ensure_ascii=False)[:1000],
+            )
+        if selector_error in ("PCB_NOT_FOUND", "BOARD_NOT_FOUND"):
+            available = "、".join(info.get("available") or info.get("availableBoards") or [])
+            target = pcb or board
+            kind = "PCB" if selector_error == "PCB_NOT_FOUND" else "Board"
+            raise CollectError(
+                f"没有找到指定的 {kind}：{target}；可选：{available}",
+                step="open_pcb",
+                detail=json.dumps(info, ensure_ascii=False)[:1000],
+            )
+        if selector_error in ("PCB_IDENTITY_MISMATCH", "PCB_BOARD_MISMATCH"):
+            raise CollectError(
+                f"选板身份不一致：请求 {info.get('requested')}，实际打开 {info.get('actual')}；"
+                "拒绝用错误的板导出制造包",
                 step="open_pcb",
                 detail=json.dumps(info, ensure_ascii=False)[:1000],
             )
