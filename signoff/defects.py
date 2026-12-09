@@ -39,20 +39,36 @@ class Mutant:
 def _offset_image(image, dx: float, dy: float):
     flashes = [replace(f, x=f.x + dx, y=f.y + dy) for f in image.flashes]
     draws = [replace(d, x1=d.x1 + dx, y1=d.y1 + dy, x2=d.x2 + dx, y2=d.y2 + dy) for d in image.draws]
-    regions = [replace(g, points=tuple((x + dx, y + dy) for x, y in g.points)) for g in image.regions]
+    regions = [
+        replace(
+            g,
+            points=tuple((x + dx, y + dy) for x, y in g.points),
+            holes=tuple(tuple((px + dx, py + dy) for px, py in hole) for hole in g.holes),
+        )
+        for g in image.regions
+    ]
     return flashes, draws, regions
 
 
 def _shift_layer(data: PackageData, layer: str, dx: float, dy: float) -> Mutant:
     img = data.images[layer]
     original = (list(img.flashes), list(img.draws), list(img.regions))
+    original_sequence = list(getattr(img, "sequence", []) or [])
 
     def apply() -> None:
         f, d, g = _offset_image(img, dx, dy)
+        # 平移后要同步 sequence：绘制顺序（实心/挖空交替）决定栅格结果
+        mapping = {id(a): b for a, b in zip(img.flashes, f)}
+        mapping.update({id(a): b for a, b in zip(img.draws, d)})
+        mapping.update({id(a): b for a, b in zip(img.regions, g)})
         img.flashes, img.draws, img.regions = f, d, g
+        if original_sequence:
+            img.sequence = [mapping.get(id(feature), feature) for feature in original_sequence]
 
     def undo() -> None:
         img.flashes, img.draws, img.regions = original
+        if original_sequence:
+            img.sequence = list(original_sequence)
 
     return Mutant(
         name=f"layer_shift_{layer}_{dx:+.2f}_{dy:+.2f}",

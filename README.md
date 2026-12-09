@@ -63,10 +63,10 @@ MCP 配置（Claude Desktop / Cursor / VS Code 通用，路径换成实际值）
 | --- | --- |
 | **它回答什么问题** | 交给板厂的这包制造文件，做出来的板子连接是不是设计意图那个样子 |
 | **和 DRC / IPC-356 的区别** | 那两个都在 EDA 内部、由同一个导出器生成；本工具从 Gerber/钻孔反推物理铜连通性，导出器错时能独立发现 |
-| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、199 个离线用例、单板完整产物 1.45–1.85s |
+| **数字** | 缺陷注入 40/40 召回、干净板 0 误报、202 个离线用例、单板完整产物 1.45–1.85s |
 | **一条命令** | `python -m signoff selftest`（离线，不需要 EDA，不需要联网） |
 | **产物** | 带坐标的 JSON/Markdown/HTML 报告、板面证据图、每条问题的 4 倍放大定位图、一页 A4 签核单 PDF、可归档的离线证据包 |
-| **最近更新** | v0.8.0：报告首屏新增「放行清单」（7 行状态直接回答能不能投）；铺铜包围的开路按被隔离块降级；多层板孔跨度登记为不可判（`HOLE_SPAN_UNKNOWN`）；新增 `--profile` 检查预设 |
+| **最近更新** | v0.9.0：图元重写保持绘制顺序（修"假铜"来源）；`collect --all-boards` 一次导出多 Board 工程的全部 PCB |
 | **接口** | CLI 六条子命令（collect / check / selftest / benchmark / batch / explain）+ stdio MCP 服务 5 个工具（Claude Desktop / Cursor / VS Code 可直接接） |
 
 - **只读**：导出前复制工程副本，前后各做一次 SHA256 快照，原工程零改动。
@@ -307,7 +307,7 @@ S3 的物理反推：
 | 结论 | PASS |
 | error / blocker / warn | 0 / 0 / 0 |
 | 两源一致性 | S1 与 S2 端点拓扑 0 条差异；S2 与 IPC-356 覆盖率 100%（51/51），网表对账与坐标核对均 0 条差异 |
-| 核心签核耗时 | 复跑约 100 到 160ms（优化闪光索引、铺铜批量判定后；此前 199 到 245ms，随机器负载浮动） |
+| 核心签核耗时 | 复跑约 100 到 160ms（优化闪光索引、铺铜批量判定后；此前 202 到 245ms，随机器负载浮动） |
 | 完整 CLI 耗时 | 1.45 到 1.85s（含 `board.png`、定位图与一页签核单 PDF；受机器负载影响） |
 
 耗时分解写在 `report.json` 的 `stats` 里（`artwork_ms`、`topology_s1_s2_ms`、`pad_positions_ms` 等）；机器负载会影响绝对耗时，结论与召回在复跑中不变。
@@ -372,7 +372,7 @@ S3 的物理反推：
 ```text
 结论：FAIL   error=53 warn=102
   [error  ] ARTWORK_PAD_POSITION       C1.2           @(8.35,4.78) 焊盘 C1.2 的 Gerber 闪光位置与 IPC 坐标相差 0.201mm（层偏/坐标导错）
-  [error  ] ARTWORK_PAD_POSITION       C1.1           @(9.75,4.78) 焊盘 C1.1 的 Gerber 闪光位置与 IPC 坐标相差 0.199mm（层偏/坐标导错）
+  [error  ] ARTWORK_PAD_POSITION       C1.1           @(9.75,4.78) 焊盘 C1.1 的 Gerber 闪光位置与 IPC 坐标相差 0.202mm（层偏/坐标导错）
 ```
 
 ### 5.6 证据图
@@ -434,12 +434,11 @@ S3 的物理反推：
 多 Board 工程必须逐块导出，`collect` 已支持按名称选择：
 
 ```bash
-# 列出工程里有哪些 Board/PCB（先跑一次，看 pcb_info.json 的 boards/pcbs）
-python -m signoff collect "<工程.eprj3>" --out out/signoff
+# 一次导出工程内全部 PCB（每块一个独立制造包 + collect-all.json 汇总）
+python -m signoff collect "<工程.eprj3>" --out out/signoff --all-boards
 
-# 指定 PCB 逐块导出（输出目录会自动带板名）
+# 也可以只导出指定的一块（输出目录自动带板名）
 python -m signoff collect "<工程.eprj3>" --out out/signoff --pcb "v1.2.1PCB"
-python -m signoff collect "<工程.eprj3>" --out out/signoff --pcb "v1.2PCB"
 ```
 
 > 关键修复：`components.json` 原先固定读「第一个 PCB」，多 Board 工程里会把 A 板的器件位姿
@@ -457,7 +456,7 @@ python -m signoff collect "<工程.eprj3>" --out out/signoff --pcb "v1.2PCB"
 | 缺陷注入召回不低于 90% | 命中变异体数除以变异体总数 | 40/40，召回 100%，15 种类型分类型均 100% | 已达成 |
 | 单板检查小于 2 秒 | 完整 CLI 墙钟时间含 artwork 反推与全部产物 | 1.45 到 1.85s；核心签核约 100 到 160ms（随机器负载浮动） | 已达成 |
 | 全新克隆可复现 | 新克隆 + 新 venv + `pip install -r requirements.txt` 后，测试/自检/基准/签核/批量/证据包全部跑通 | 独立临时目录实测通过（89 文件、1.61 MB），记录见 `docs/evidence/fresh-clone-check.md` | 已达成 |
-| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 199 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
+| 至少 3 个可运行测试用例 | 可离线运行、不依赖本机 EDA、有真实样本 | 202 个 unittest 全绿；另有 3 条离线命令与 `demo/` 演示脚本 | 已达成 |
 | 不依赖私有化构建 | 只用嘉立创EDA 公开扩展 API | 只用 `pcb_ManufactureData`、`sch_ManufactureData`、`pcb_PrimitivePad`、`pcb_PrimitiveComponent`、`pcb_Layer`、`sys_FileSystem`，不依赖 PCB_Dfm | 已达成 |
 | 多板泛化 | 第二块真实板同样完成导出并给出判定，另有 4 层板实测 | 三块 2 层真实板 + 十块多层样例板 + 两块成熟开源板（7 个 Board）均完成导出与判定；多 Board 逐块导出见 §5.9 | 已达成 |
 | 多厂商模型接入（加分项） | 至少两家厂商的模型各自决定调用签核工具，对同一制造包得到同结论 | DeepSeek `deepseek-flash` 与豆包 `doubao-seed-2-1-lite-260915` 各一条真实记录，均自选工具并 PASS / 0 条；见 `docs/evidence/` | 已达成 |
@@ -509,6 +508,7 @@ python -m signoff --help
 | | `--limit` | 终端最多显示多少条问题，默认 30 |
 | | `--json` | 额外输出 JSON 明细 |
 | `--strict` | 严格模式：存在 warn 也返回退出码 2，便于流水线做零告警门禁 |
+| `--all-boards` | 多 Board 工程一次导出全部 PCB（每块一个制造包，另写 `collect-all.json`） |
 | `--board` / `--pcb` | 多 Board 工程逐块导出（按名称匹配），输出目录带板名，避免同名覆盖 |
 | `--ignore-refdes M*` | 按位号 glob 排除（可重复），例如安装孔/测试点；排除项以 `SCOPE_IGNORED`(info) 记录 |
 | `--ignore-code CODE` | 按问题代码排除（可重复），例如 `CPL_POSITION_MISMATCH`；排除项同样以 info 记录 |
@@ -659,7 +659,7 @@ python demo\multivendor_demo.py --provider doubao --model doubao-seed-2-1-lite-2
 | --- | --- |
 | 独立公开仓库 | 本仓库只包含投板签核工具（`signoff/`、`signoff_mcp.py`、测试、文档、`demo/`），不携带其它产品代码 |
 | 提交记录 | 按里程碑分批提交：导出链路、artwork 反推、拓扑比对、缺陷注入基准、文档与演示脚本；每一步都能用命令复现 |
-| ≥3 个可运行用例 | 199 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
+| ≥3 个可运行用例 | 202 个 unittest；另有 `selftest`、`check`、`benchmark` 三条离线命令与 `demo/run_demo.ps1` 演示脚本 |
 | 真实 I/O | 三块真实嘉立创EDA 工程导出并判定（结果见第 5 节），内置 CH224K 真实制造包快照供离线复现 |
 | 异常处理 | 制造包缺文件 → `SIGNOFF_CRASH`（blocker）+ 退出码 2，报告仍生成；工程路径不存在 → 退出码 1，与「板子不合格」区分 |
 | 已知限制 | 第 7 节逐条列出，包括铜层连通性边界、门控降级、IPC 覆盖率不足、多层板盲埋孔未建模 |

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import components, excellon, gerber, ipc356, manufacturing, netlist
-from .models import BOTTOM, THROUGH, TOP, Pad, PadTable
+from .models import BOTTOM, THROUGH, TOP, Draw, Flash, Pad, PadTable, Region, replace_image_features
 
 LAYER_SIDE = {1: TOP, 2: BOTTOM, 12: THROUGH}
 
@@ -150,14 +150,18 @@ def shift_artwork(images: dict, drills: list, dx: float, dy: float) -> None:
     def move_points(points):
         return tuple((px + dx, py + dy) for px, py in points)
 
+    def move(feature):
+        if isinstance(feature, Flash):
+            return replace(feature, x=feature.x + dx, y=feature.y + dy)
+        if isinstance(feature, Draw):
+            return replace(feature, x1=feature.x1 + dx, y1=feature.y1 + dy, x2=feature.x2 + dx, y2=feature.y2 + dy)
+        if isinstance(feature, Region):
+            holes = tuple(move_points(hole) for hole in feature.holes)
+            return replace(feature, points=move_points(feature.points), holes=holes)
+        return feature
+
     for image in images.values():
-        image.flashes = [replace(f, x=f.x + dx, y=f.y + dy) for f in image.flashes]
-        image.draws = [replace(d, x1=d.x1 + dx, y1=d.y1 + dy, x2=d.x2 + dx, y2=d.y2 + dy) for d in image.draws]
-        shifted = []
-        for region in image.regions:
-            holes = tuple(move_points(hole) for hole in region.holes)
-            shifted.append(replace(region, points=move_points(region.points), holes=holes))
-        image.regions = shifted
+        replace_image_features(image, move)
     for drill in drills:
         drill.holes = [replace(h, x=h.x + dx, y=h.y + dy) for h in drill.holes]
 

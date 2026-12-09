@@ -43,6 +43,28 @@ def _summary(report) -> str:
 
 
 def cmd_collect(args: argparse.Namespace) -> int:
+    if getattr(args, "all_boards", False):
+        results = collect_mod.collect_all(
+            args.project,
+            args.out,
+            cli=args.cli,
+            copy_project=not args.no_copy,
+            keep_work=args.keep_work,
+        )
+        for result in results:
+            print(
+                json.dumps(
+                    {
+                        "package": str(result.package_dir),
+                        "manifest": str(result.manifest_path),
+                        "warnings": result.warnings,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        print(f"\n共导出 {len(results)} 块板；汇总：{Path(args.out).resolve() / 'collect-all.json'}")
+        return EXIT_PASS
     result = collect_mod.collect(
         args.project,
         args.out,
@@ -247,6 +269,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--out", default="out/signoff", help="输出根目录（默认 out/signoff）")
     c.add_argument("--cli", default=None, help="嘉立创EDA CLI 路径（默认自动查找）")
     c.add_argument("--no-copy", action="store_true", help="不复制工程副本，直接打开原工程（只读）")
+    c.add_argument(
+        "--all-boards",
+        action="store_true",
+        help="多 Board 工程：逐块导出全部 PCB（每块一个制造包，另写 collect-all.json）",
+    )
     c.add_argument("--board", default="", help="多 Board 工程：只导出指定 Board（按名称匹配）")
     c.add_argument("--pcb", default="", help="多 PCB 工程：只导出指定 PCB（按名称匹配）")
     c.add_argument("--keep-work", action="store_true", default=True, help="保留 _work 临时目录（默认保留）")

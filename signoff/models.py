@@ -425,6 +425,28 @@ class Report:
         )
 
 
+def replace_image_features(image, convert) -> None:
+    """逐个转换 image 的 flashes/draws/regions，并同步维护 sequence 的绘制顺序。
+
+    Gerber 里 LPD（实心）与 LPC（挖空）按文件顺序生效：先铺铜后挖空才是隔离带，
+    反过来会把隔离带填实。replace() 创建新对象后，sequence 里存的还是旧对象，
+    栅格化的"按对象身份对齐"逻辑会把新对象当成新增补到末尾 → 顺序丢失。
+    任何重写图元的路径（平移、变异）都必须走这里。
+    """
+    mapping: dict[int, object] = {}
+    for name in ("flashes", "draws", "regions"):
+        items = list(getattr(image, name) or ())
+        replaced = []
+        for item in items:
+            converted = convert(item)
+            mapping[id(item)] = converted
+            replaced.append(converted)
+        setattr(image, name, replaced)
+    sequence = list(getattr(image, "sequence", ()) or ())
+    if sequence:
+        image.sequence = [mapping.get(id(feature), feature) for feature in sequence]
+
+
 def merge_pads(*tables: PadTable) -> PadTable:
     out = PadTable(source="merged")
     for table in tables:

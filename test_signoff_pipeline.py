@@ -795,3 +795,57 @@ class ProfileTest(unittest.TestCase):
         report = check_with_guard(package).report
         self.assertNotIn("profile", report.stats)
         self.assertEqual(report.verdict, "PASS")
+
+class SequenceOrderTest(unittest.TestCase):
+    """Gerber 里 LPD 实心 / LPC 挖空按文件顺序生效：平移或变异后顺序不能丢。
+
+    顺序丢了，铺铜和挖空会被画反（挖空被铺铜盖住），出现假铜 -> 假连通/假短路。
+    """
+
+    def _image(self):
+        from signoff.models import Flash, GerberImage, Region
+
+        image = GerberImage(layer="top")
+        region = Region(
+            points=((0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)),
+            layer="top",
+            dark=True,
+            holes=(),
+        )
+        clear_flash = Flash(x=5.0, y=5.0, shape="circle", w=2.0, h=2.0, rotation=0.0, layer="top", dark=False)
+        image.regions = [region]
+        image.flashes = [clear_flash]
+        # 文件顺序：先画铺铜区域，再用挖空闪光扣掉中心
+        image.sequence = [region, clear_flash]
+        return image
+
+    def _has_copper_at_center(self, image) -> bool:
+        from signoff.raster import Transform, rasterize
+
+        res = 0.05
+        span = 14.0
+        tr = Transform(min_x=-2.0, min_y=-2.0, res=res, width=int(span / res) + 1, height=int(span / res) + 1)
+        mask, _warnings = rasterize(image, tr, include_regions=True)
+        px, py = tr.to_px(5.0, 5.0)
+        return bool(mask[int(py), int(px)])
+
+    def test_order_without_shift(self):
+        image = self._image()
+        self.assertFalse(self._has_copper_at_center(image))
+
+    def test_order_preserved_after_shift(self):
+        from signoff.package import shift_artwork
+
+        image = self._image()
+        shift_artwork({"top": image}, [], 20.0, 10.0)
+        self.assertFalse(self._has_copper_at_center(image))
+        # 顺序仍然指向平移后的对象
+        self.assertEqual(len(image.sequence), 2)
+        self.assertIs(image.sequence[0], image.regions[0])
+        self.assertIs(image.sequence[1], image.flashes[0])
+
+    def test_order_lost_would_flip_result(self):
+        """反证：把 sequence 打乱后，挖空先画、铺铜后画 -> 中心反而有铜。"""
+        image = self._image()
+        image.sequence = [image.flashes[0], image.regions[0]]
+        self.assertTrue(self._has_copper_at_center(image))

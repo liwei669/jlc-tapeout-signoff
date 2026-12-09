@@ -464,3 +464,83 @@ def collect(
     if not keep_work:
         shutil.rmtree(work_dir, ignore_errors=True)
     return result
+
+
+def collect_all(
+    project: str | Path,
+    out_root: str | Path,
+    *,
+    cli: str | None = None,
+    copy_project: bool = True,
+    keep_work: bool = True,
+    headless: bool = True,
+) -> list:
+    """多 Board / 多 PCB 工程：逐块导出全部 PCB，每块一个独立制造包。
+
+    实现方式：先按默认方式导出第一块（这次调用会把工程里所有 Board/PCB 列进
+    pcb_info.json），再对剩余 PCB 逐个调用 collect(pcb=名字)。
+    每块板都有独立的 manifest 与哈希校验，最后写一份 collect-all.json 汇总。
+    """
+    out_root_path = Path(out_root).resolve()
+    first = collect(
+        project,
+        out_root_path,
+        cli=cli,
+        copy_project=copy_project,
+        keep_work=keep_work,
+        headless=headless,
+    )
+    info_path = Path(first.package_dir) / "pcb_info.json"
+    info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
+    names = [item.get("name", "") for item in (info.get("pcbs") or []) if item.get("name")]
+    first_name = ((info.get("current") or {}).get("name") or "")
+    results = [first]
+    failures = []
+    # 第一块已经按默认方式导出过，不要重复导出
+    pending = [name for name in names if name != first_name]
+    for name in pending:
+        try:
+            results.append(
+                collect(
+                    project,
+                    out_root_path,
+                    cli=cli,
+                    copy_project=False,
+                    keep_work=keep_work,
+                    headless=headless,
+                    pcb=name,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 单块失败不影响其余板
+            failures.append({"pcb": name, "error": str(exc)[:500]})
+
+    summary = {
+        "tool": "tapeout-signoff",
+        "project": str(Path(project).resolve()),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "boards": len(info.get("boards") or []),
+        "pcbs": len(names),
+        "exported": [
+            {
+                "pcb": (json.loads((Path(item.package_dir) / "pcb_info.json").read_text(encoding="utf-8")).get("current") or {}).get("name", "")
+                if (Path(item.package_dir) / "pcb_info.json").exists()
+                else "",
+                "package": str(item.package_dir),
+                "manifest": str(item.manifest_path),
+                "warnings": item.warnings,
+            }
+            for item in results
+        ],
+        "failures": failures,
+    }
+    out_root_path.mkdir(parents=True, exist_ok=True)
+    (out_root_path / "collect-all.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    for item in results:
+        # 逐块导出模式下，"本次只导出第一个"的提示已经不适用，换成范围说明
+        item.warnings = [w for w in item.warnings if not w.startswith("工程含")]
+        item.warnings.append(
+            f"多 Board 工程逐块导出：本次共 {len(results)}/{len(names)} 个 PCB；汇总见 {out_root_path / 'collect-all.json'}"
+        )
+    return results
