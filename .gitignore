@@ -12,3 +12,7 @@ __pycache__/
 # 测试临时目录（MCP 批量用例会建在 fixtures 下，正常会自行清理）
 /signoff/fixtures/batch-root/
 /signoff/fixtures/empty-root/
+
+# 打包中间产物
+build/
+dist/
