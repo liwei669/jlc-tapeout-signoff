@@ -73,7 +73,7 @@ FAIL 23 / INDETERMINATE 11 / PASS_WITH_WARNINGS 5 / PASS 1。本轮新增两类�
 | --- | --- |
 | 干净板 | `PASS`，0 条（清空核对源 → `INDETERMINATE`） |
 | 缺陷注入 | 40/40 命中，`accepted=True`，结论分布 FAIL 33 / PASS_WITH_WARNINGS 6 / PASS 1 |
-| 单元测试 | 191 全绿（新增身份、CPL 实例、证据范围、门控范围、钻孔 5 组） |
+| 单元测试 | 194 全绿（新增身份、CPL 实例、证据范围、门控范围、钻孔 5 组） |
 | 7 块成熟开源板 | LCD `PASS`；核心板 `INDETERMINATE`；其余 5 块 `FAIL`（重复位号 + 真实 GND 开路） |
 | 10 块多层样例 | 8 块 `INDETERMINATE`；1 块 `FAIL`（独立几何 error）；1 块 `FAIL`（源侧拓扑） |
 

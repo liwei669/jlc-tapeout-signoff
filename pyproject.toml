@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jlc-tapeout-signoff"
-version = "0.6.1"
-description = "嘉立创EDA 投板签核：把 Gerber/钻孔反推成物理铜连通性，与原理图网表、PCB 焊盘网表做三源同构比对"
+version = "0.7.0"
+description = "嘉立创EDA 投板签核：把 Gerber/钻孔反推成物理铜连通性，与原理图网表、PCB 焊盘网表、IPC-356 做多源同构比对"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -19,7 +19,10 @@ dependencies = [
 signoff = "signoff.cli:main"
 
 [tool.setuptools]
+# MCP 入口是顶层模块（signoff_mcp.py），必须一起打包，否则 wheel 里没有 MCP 服务
+py-modules = ["signoff_mcp"]
 packages = ["signoff"]
 
 [tool.setuptools.package-data]
-signoff = ["js/*.js"]
+# JS 扩展脚本 + 内置真实样本：selftest / benchmark 都依赖它们，缺了 wheel 装完就不可用
+signoff = ["js/*.js", "fixtures/**/*"]

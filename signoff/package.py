@@ -141,13 +141,23 @@ def shift_table(table: PadTable, dx: float, dy: float) -> PadTable:
 
 
 def shift_artwork(images: dict, drills: list, dx: float, dy: float) -> None:
-    """把 Gerber/钻孔整体平移到 PCB 板坐标（导出器与 API 用的原点常常不同）。"""
+    """把 Gerber/钻孔整体平移到 PCB 板坐标（导出器与 API 用的原点常常不同）。
+
+    必须同时平移 Region 的挖空多边形（holes）：只移外轮廓会让挖空留在原地，
+    出现平移前该处无铜、平移后该处有铜的假铜。列表顺序即绘制顺序，replace 保序。
+    """
+
+    def move_points(points):
+        return tuple((px + dx, py + dy) for px, py in points)
+
     for image in images.values():
         image.flashes = [replace(f, x=f.x + dx, y=f.y + dy) for f in image.flashes]
         image.draws = [replace(d, x1=d.x1 + dx, y1=d.y1 + dy, x2=d.x2 + dx, y2=d.y2 + dy) for d in image.draws]
-        image.regions = [
-            replace(r, points=[(px + dx, py + dy) for px, py in r.points]) for r in image.regions
-        ]
+        shifted = []
+        for region in image.regions:
+            holes = tuple(move_points(hole) for hole in region.holes)
+            shifted.append(replace(region, points=move_points(region.points), holes=holes))
+        image.regions = shifted
     for drill in drills:
         drill.holes = [replace(h, x=h.x + dx, y=h.y + dy) for h in drill.holes]
 

@@ -173,6 +173,13 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "钻孔中心与焊盘中心偏移 >0.15mm（>0.35mm 判 error）；会削环宽、破盘。",
         "hint": "检查钻孔文件原点/单位是否与 Gerber 一致，或是否为孔位导错。"
     },
+    "ARTWORK_OPEN_LOW_IMPACT": {
+        "category": "artwork 物理连通",
+        "severity": "warn",
+        "meaning": "网络在纯铜模型上分裂，但被隔离的只有两脚无源器件（LED 阴极、滤波电容、限流电阻）；"
+        "影响的是指示或局部去耦，不阻断整板功能。",
+        "hint": "确认这些器件是否必装；必装时核对铺铜/走线是否真的漏连。"
+    },
     "DUPLICATE_REFDES_IDENTITY": {
         "category": "网表一致性",
         "severity": "error",

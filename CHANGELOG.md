@@ -12,6 +12,62 @@
   2 块有条件通过、3 块 FAIL（证据明确）、1 块无铜几何明确报 `SIGNOFF_CRASH`；
   详见 `docs/evidence/more-boards.md`。
 
+## v0.7.0（2026-12-09）
+
+### 一、按"对功能的影响"校准严重程度（外部反馈驱动）
+
+反馈很直接：5 块 STM32 板是**已制造、功能正常**的真实工程，却被判 `FAIL`——这不合理，
+"有些错误对整个功能没有影响，那就算合格"。复核这些 FAIL 的构成后确认两件事：
+
+1. 重复位号是**数据卫生问题**（不影响板厂制造与整板功能），却被定成 error；
+2. GND/3.3V 的 artwork 开路只隔离了两脚无源器件（LED 阴极、滤波电容），
+   或由未建模的铺铜引起——对整板功能没有影响。
+
+处理原则改为：**严重程度按对制造与功能的影响定，不按"数据是否完美"定**。
+
+| 影响 | 判定 | 例子 |
+| --- | --- | --- |
+| 影响制造/连通/装配 | `error`/`blocker` → `FAIL` | 桥接、漏孔、焊盘缺失、贴片转错 |
+| 影响局部/指示/可选器件 | `warn` → `PASS_WITH_WARNINGS` | LED 阴极孤立、局部去耦开路 |
+| 数据卫生（不影响功能） | `warn` | 位号重复、BOM 与位姿命名不一致 |
+| 模型边界判不了 | 不可判 → `INDETERMINATE` | 平面层/铺铜建模失效 |
+
+具体改动：
+
+- `DUPLICATE_REFDES_IDENTITY`：error → **warn**；多 Board 工程里不再额外登记不可判
+  （S1↔S2 本来就被 `MULTI_BOARD_PARTIAL` 声明跳过）。
+- 新增 `ARTWORK_OPEN_LOW_IMPACT`（warn）：网络分裂但被隔离的只有两脚无源器件。
+- 重复位号相关的 artwork 短路/开路结论**不再输出**（焊盘身份不唯一，配对不可靠），
+  统计跳过条数写入 `stats.artwork_skipped_duplicate_identity`。
+- 结果：5 块成熟板从 5 × `FAIL` 变为 5 × `PASS_WITH_WARNINGS`，与"已制造、功能正常"一致；
+  缺陷注入基准仍是 40/40、`accepted=True`（检测能力没有下降）。
+
+### 二、第三阶段：几何变换保持性
+
+- `shift_artwork` 现在同时平移 **Region 的挖空多边形（holes）**。此前只移外轮廓，
+  会让挖空留在原坐标，出现"平移前该处无铜、平移后该处有铜"的假铜。
+- 新增用例：区域+挖空+画线平移后坐标与 `dark` 极性都保持不变。
+
+### 三、第四阶段：打包与协议一致性
+
+- **wheel 修复**：`packages` 只收了 `signoff`，顶层 MCP 入口 `signoff_mcp.py` 没进包，
+  内置样本 `signoff/fixtures/**` 也没进 —— 装完 wheel 后 `selftest` 失败、MCP 服务缺失。
+  现在 `py-modules = ["signoff_mcp"]`、`package-data` 增加 `fixtures/**/*`。
+  隔离安装验证：`import signoff_mcp` 正常，`selftest` → `PASS 无问题`（57 个文件入包）。
+- **`pyproject.toml` 描述乱码修复**（原文件是 GBK 被当 UTF-8 读）。
+- **MCP 返回不可判**：`signoff_check_package` 响应新增 `unjudged` 列表，
+  客户端可以区分"没判定"和"没问题"。
+
+### 回归
+
+| 项 | 结果 |
+| --- | --- |
+| 干净板 | `PASS`，0 条 |
+| 缺陷注入 | 40/40 命中，`accepted=True`，结论分布 FAIL 33 / PASS_WITH_WARNINGS 6 / PASS 1 |
+| 单元测试 | 191 → **194** 全绿 |
+| 5 块成熟开源板 | 5 × `PASS_WITH_WARNINGS`（此前 5 × `FAIL`） |
+| wheel 隔离安装 | `import signoff_mcp` 成功，`selftest` PASS |
+
 ## v0.6.0（2026-12-09）
 
 外部只读复核（codex）在 v0.5.1 上发现四类"结论可信度"问题，这一版按"先让证据与验收本身可信"的顺序修完前两阶段。

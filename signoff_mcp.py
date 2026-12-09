@@ -430,6 +430,15 @@ async def _check_package(
         "verdict": getattr(report, "verdict", "UNKNOWN"),
         "verdict_label": VERDICT_LABELS.get(getattr(report, "verdict", ""), ""),
         "counts": _counts_payload(report),
+        # 不可判项必须随结论一起返回：MCP 客户端要知道"没判定"和"没问题"的区别
+        "unjudged": [
+            {
+                "code": item.get("code", ""),
+                "scope": item.get("scope", ""),
+                "reason": item.get("reason", ""),
+            }
+            for item in (getattr(report, "unjudged", None) or [])
+        ],
         "findings": [_finding_brief(f) for f in _sorted_findings(findings)[:MAX_FINDINGS]],
         "findings_total": len(findings),
         "findings_truncated": len(findings) > MAX_FINDINGS,

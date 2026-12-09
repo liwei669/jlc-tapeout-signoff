@@ -254,6 +254,16 @@ class SignoffMcpTests(unittest.TestCase):
             self.assertIn(meta["category"], {"网表一致性", "焊盘与坐标", "artwork 物理连通", "叠层与工艺", "贴片（CPL）", "BOM", "服务"})
 
     # 8. MCP 工具面与 annotations 契约
+    def test_check_tool_returns_unjudged(self) -> None:
+        """MCP 必须把"不可判"随结论返回：客户端要能区分没判定和没问题。"""
+        server = self.server()
+        result = _call(server, "signoff_check_package", {"package_path": str(self.package), "with_artwork": False})
+        self.assertTrue(result["ok"])
+        self.assertIn("unjudged", result)
+        codes = [item["code"] for item in result["unjudged"]]
+        self.assertIn("ARTWORK_CHECK_SKIPPED", codes)
+        self.assertEqual(result["verdict"], "INDETERMINATE")
+
     def test_batch_tool_judges_each_package(self) -> None:
         """signoff_batch：递归发现、逐块判定、写汇总，单块失败不影响其它块。"""
         calls: list[Path] = []

@@ -111,6 +111,10 @@ def _artwork_findings(
     graph_s1: NetGraph,
     conn: raster.ArtworkConnectivity,
     mechanical_refs: set[str] | None = None,
+    *,
+    ambiguous_refs: set[str] | None = None,
+    two_pin_refs: set[str] | None = None,
+    stats: dict | None = None,
 ) -> list[Finding]:
     """把 artwork 的物理连通域与 S1 网络划分对照，区分开路/短路/焊盘缺失/对位偏差。
 
@@ -119,6 +123,10 @@ def _artwork_findings(
     """
     findings: list[Finding] = []
     mechanical = mechanical_refs or set()
+    ambiguous = ambiguous_refs or set()
+    two_pin = two_pin_refs or set()
+    stats = stats if stats is not None else {}
+    skipped_ambiguous = 0
     pad_map = _pin_map(conn.pads)
     node_pins: dict[int, list[tuple[str, str]]] = {}
     for pin, nodes in sorted(conn.pad_nodes.items()):
@@ -188,6 +196,11 @@ def _artwork_findings(
             ordered = sorted(nodes.items(), key=lambda kv: (len(kv[1]), kv[0]))
             gid, isolated = ordered[0]
             isolated = sorted(isolated)
+            # 位号重复时 (位号, 引脚号) 对应的物理焊盘不唯一，artwork 采样配对不可靠，
+            # 这类开路结论不输出（重复位号已在别处显式诊断）。
+            if any(pin[0] in ambiguous for pin in pins):
+                skipped_ambiguous += 1
+                continue
             sample = pad_map.get(isolated[0])
             isolated_pads = [pad_map.get(pin) for pin in isolated]
             blocks = [sorted(pins) for _, pins in ordered]
@@ -224,11 +237,21 @@ def _artwork_findings(
                     )
                 )
                 continue
+            # 隔离块里只有两脚无源器件（LED 阴极、滤波电容、限流电阻）时，
+            # 影响的是指示或局部去耦，不阻断整板功能：降为 warn 交人工确认，
+            # 而不是把一块已制造、功能正常的板判成 FAIL。
+            low_impact = bool(isolated) and all(pin[0] in two_pin for pin in isolated)
             findings.append(
                 Finding(
-                    code="ARTWORK_OPEN",
-                    severity="error",
-                    message=f"网络 {net} 在 artwork 上分裂成 {len(nodes)} 块，图纸连通性与设计意图不一致（开路风险）",
+                    code="ARTWORK_OPEN_LOW_IMPACT" if low_impact else "ARTWORK_OPEN",
+                    severity="warn" if low_impact else "error",
+                    message=(
+                        f"网络 {net} 在 artwork 上分裂成 {len(nodes)} 块，被隔离的只有两脚无源器件"
+                        f"（{'、'.join(f'{r}.{p}' for r, p in isolated[:6])}）；"
+                        "影响的是指示/局部去耦，需确认这些器件是否必装"
+                        if low_impact
+                        else f"网络 {net} 在 artwork 上分裂成 {len(nodes)} 块，图纸连通性与设计意图不一致（开路风险）"
+                    ),
                     net=net,
                     refdes=sample.refdes if sample else "",
                     pin=sample.pin if sample else "",
@@ -244,6 +267,8 @@ def _artwork_findings(
                 )
             )
 
+    if skipped_ambiguous:
+        stats["artwork_skipped_duplicate_identity"] = skipped_ambiguous
     if skipped_nets:
         findings.append(
             Finding(
@@ -263,6 +288,11 @@ def _artwork_findings(
             if name:
                 nets.setdefault(name, []).append(pin)
         if len(nets) > 1:
+            # 位号重复时焊盘身份不唯一，采样配对可能把不同物理器件的焊盘认成同一个，
+            # 这类"短路"不能作为板级结论输出（重复位号已在别处显式诊断）。
+            if any(pin[0] in ambiguous for pin in pins):
+                skipped_ambiguous += 1
+                continue
             names = sorted(nets)
             first = pad_map.get(sorted(pins)[0])
             findings.append(
@@ -1539,7 +1569,9 @@ def run_check_data(
         report.findings.append(
             Finding(
                 code="DUPLICATE_REFDES_IDENTITY",
-                severity="error",
+                # 数据卫生问题：不影响板厂制造与整板功能，只影响"按位号"的对账可信度。
+                # 因此是 warn（需重新编号，但不阻断投板），受影响的网表结论单独登记不可判。
+                severity="warn",
                 message=(
                     f"{len(duplicates)} 个位号对应多个物理器件（{shown}{more}）："
                     "同一位号+引脚号出现在不同坐标，位号无法唯一标识器件。"
@@ -1550,11 +1582,12 @@ def run_check_data(
                 evidence={"duplicates": dict(list(duplicates.items())[:50])},
             )
         )
-        report.mark_unjudged(
-            "DUPLICATE_REFDES_IDENTITY",
-            "s1-s2",
-            f"{len(duplicates)} 个位号重复，涉及这些位号的网表合并/分裂结论本次不予判定（身份不唯一）",
-        )
+        if not multi_scope:
+            report.mark_unjudged(
+                "DUPLICATE_REFDES_IDENTITY",
+                "s1-s2",
+                f"{len(duplicates)} 个位号重复，涉及这些位号的网表合并/分裂结论本次不予判定（身份不唯一）",
+            )
         stats["duplicate_refdes"] = dict(list(duplicates.items())[:50])
     if multi_scope:
         stats["multi_board"] = multi_scope
@@ -1592,6 +1625,14 @@ def run_check_data(
     # 角色分类：先判断"这是什么"，再决定要不要检查。拿不准的不硬判。
     device_roles = roles.classify_table(data.components)
     device_roles = roles.classify_pads(pads, device_roles)
+    # 两脚无源器件（R/C/L/LED）：开路影响的是指示或局部去耦，不阻断整板功能
+    two_pin_refs = {
+        comp.refdes
+        for comp in (data.components.components if data.components is not None else ())
+        if comp.refdes and len(getattr(comp, "pads", ()) or ()) == 2
+    }
+    stats["two_pin_refs"] = len(two_pin_refs)
+
     # 不逐焊盘判定的位号：结构件（孔环不是焊盘）+ 身份不足（UNKNOWN，焊盘号缺失无法逐脚核对）
     mechanical_refs = {
         ref for ref, role in device_roles.items() if role.role in (roles.MECHANICAL, roles.UNKNOWN_ROLE)
@@ -1643,7 +1684,14 @@ def run_check_data(
         art = _timed(
             stats,
             "compare_s1_artwork",
-            lambda: _artwork_findings(compare_graph, conn, mechanical_refs),
+            lambda: _artwork_findings(
+                compare_graph,
+                conn,
+                mechanical_refs,
+                ambiguous_refs=ambiguous_refs,
+                two_pin_refs=two_pin_refs,
+                stats=stats,
+            ),
         )
         art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc, mechanical_refs)))
         gated = _gate_artwork(art, compare_graph, stats)

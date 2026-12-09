@@ -701,3 +701,37 @@ class GateScopeTest(unittest.TestCase):
         # 独立几何证据不受连通性门控影响
         self.assertEqual(by_code["ARTWORK_PAD_POSITION"], "error")
         self.assertEqual(by_code["ARTWORK_PAD_OFFSET"], "warn")
+
+class GeometryShiftTest(unittest.TestCase):
+    """原点平移必须同时平移 Region 的挖空（holes），否则会出现平移后多出一块铜。"""
+
+    def test_region_holes_are_shifted(self):
+        from signoff.models import Flash, GerberImage, Region
+        from signoff.package import shift_artwork
+
+        image = GerberImage(layer="top")
+        image.regions = [
+            Region(
+                points=((0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)),
+                layer="top",
+                dark=True,
+                holes=(((2.0, 2.0), (4.0, 2.0), (4.0, 4.0), (2.0, 4.0)),),
+            )
+        ]
+        image.flashes = [Flash(x=1.0, y=1.0, shape="rect", w=1.0, h=1.0, rotation=0.0, layer="top", dark=True)]
+        shift_artwork({"top": image}, [], 100.0, 50.0)
+        region = image.regions[0]
+        self.assertEqual(region.points[0], (100.0, 50.0))
+        self.assertEqual(region.holes[0][0], (102.0, 52.0))
+        self.assertEqual(image.flashes[0].x, 101.0)
+
+    def test_draw_and_dark_preserved(self):
+        from signoff.models import Draw, GerberImage
+        from signoff.package import shift_artwork
+
+        image = GerberImage(layer="top")
+        image.draws = [Draw(x1=0.0, y1=0.0, x2=5.0, y2=0.0, width=0.2, layer="top", dark=False)]
+        shift_artwork({"top": image}, [], -3.0, 4.0)
+        draw = image.draws[0]
+        self.assertEqual((draw.x1, draw.y1, draw.x2, draw.y2), (-3.0, 4.0, 2.0, 4.0))
+        self.assertFalse(draw.dark)
