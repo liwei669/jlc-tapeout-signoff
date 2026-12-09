@@ -20,9 +20,9 @@ sys.path.insert(0, str(ROOT))
 BANNER = """
 <div style="margin:0 0 18px 0;padding:12px 16px;border:1px solid #d0d7de;border-left:6px solid #cf222e;border-radius:6px;background:#fff8f8">
   <b>在线示例报告</b>：对仓库内置的真实制造包（CH224K）注入了一条 0.25mm 桥连（模拟两个不该连的网络被连起来），
-  这是工具检出的实际报告。纯静态页面，无需安装任何东西即可看结论、定位图与输入哈希。
+  这是工具检出的实际报告。页面顶部是「放行清单」（能不能投），下面是逐条定位与输入哈希。纯静态页面，无需安装任何东西。
   <br><span style="color:#57606a;font-size:13px">仓库：<a href="https://github.com/liwei669/jlc-tapeout-signoff">liwei669/jlc-tapeout-signoff</a>
-  · 复现：<code>python -m signoff benchmark</code>（36 个变异体，含这一条）· 下载：<a href="./signoff.pdf">一页签核单 PDF</a></span>
+  · 复现：<code>python -m signoff benchmark</code>（40 个变异体，含这一条）· 下载：<a href="./signoff.pdf">一页签核单 PDF</a></span>
 </div>
 """
 
