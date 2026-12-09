@@ -12,6 +12,98 @@
   2 块有条件通过、3 块 FAIL（证据明确）、1 块无铜几何明确报 `SIGNOFF_CRASH`；
   详见 `docs/evidence/more-boards.md`。
 
+## v0.15.1（2026-12-09）
+
+### 用 25 块真实板回归，修 6 个可复现缺陷（P0-1…P2-6）
+
+输入：好友回传的 `signoff-handoff-20261209`（25 份 v0.15.0 制造包 + 25 份报告 + 人工复核期望表）。
+第三方工程只用于本地回归，**没有**进入仓库、fixtures 或 Release 附件；下面只发布脱敏统计。
+
+基线（v0.15.0）：21/25 符合期望，4 块不符（2 块 FAIL 应通过、2 块 UNKNOWN 应 INDETERMINATE）。
+
+#### P0-1 区域绘制焊盘判定失效（RA6E2 U1.2）
+
+`ARTWORK_PAD_INCOMPLETE`（覆盖率 0%）+ `ARTWORK_PAD_POSITION`（1.281mm）两条 error 同源：
+
+- `pads.json` 的 POLYGON 点列交给 `_to_float` 后 w/h=0；
+- `sampling_pads()` 只用 IPC 表，丢掉 pads.json 的几何与孔径；
+- IPC 记录缺 Y 尺寸，钻孔档位里没有 1.14mm 的孔，最近孔匹配距离 1.281mm > 0.25mm 容差；
+- 区域绘制判据（带孔 or 短边≥1mm）两条都不成立，豁免没生效。
+
+修法：POLYGON 按外接框算 w/h 并保留点列；Pad 记录 `hole_diameter`；
+`sampling_pads()` 优先 pads.json 几何、IPC 退为兜底；孔径优先用焊盘自带值；
+孔匹配容差按焊盘短边放宽；多边形覆盖率只统计落在多边形内的采样点。
+另外：闪光覆盖率不足（含"邻座小闪光被误认"）时按栅格铜像素复核，够高即判区域绘制焊盘。
+结果：U1.2 进入 `ARTWORK_PAD_REGION_DRAWN`（info），两条 error 同时消失。
+
+#### P0-2 整体缩放被当成 37 处独立错误（RGY 灯板）
+
+真根因是 **IPC-356 单位反推**：`detect_units()` 的坐标跨度把 111 条 317 过孔记录也算进去了，
+把单位反推成 0.001mm，整板坐标缩小 2.54 倍 → 37 条 `PAD_COORD_MISMATCH` + 37 条 `ARTWORK_PAD_POSITION`。
+
+修法：只用"与 pads.json 同 (位号, 引脚)"的焊盘算跨度反推单位（过孔没有参考焊盘，不得参与）。
+同时补 **整体缩放折叠** 作为防线：`expected/actual` 比值高度一致（≥90% 在 ±1%）且样本 ≥5 时，
+折叠为一条 `PAD_COORD_SCALE_MISMATCH`（warn），文案提示确认导出单位后重导。
+结果：该板 74 条 error → 0；因根因已修，无残留告警（详见"期望标签修正"）。
+
+#### P0-3 无带位号焊盘的多 Board 包崩溃（v0.15.0 回归）
+
+两块机械板（固定底板 / K210 固定板）判 UNKNOWN，blocker `SIGNOFF_CRASH: 's1_board_subset'`：
+`board_refs` 为空时不写 `stats["s1_board_subset"]`，但 `executed` 仍为 True，随后索引 KeyError。
+
+修法：空位号时写空结构并短路；登记 `MULTI_BOARD_NO_REFDES_PADS`（unjudged + info）；
+放行清单该行显示"不适用（本板无带位号焊盘）"。
+结果：两块板回到 INDETERMINATE。
+
+#### P1-4 CPL 零向量被误折叠成整板偏移
+
+`CPL_POSE_ORIGIN_MISMATCH` 的 expected==actual（18 个器件），被归入 (0,0) 桶并替换为
+`CPL_BOARD_OFFSET`（"整体相差 (0.0, 0.0) mm"）。修法：折叠前过滤零向量桶，保留原 info。
+
+#### P1-5 多 Board 源侧口径自相矛盾
+
+两种子情形分开成两个状态，全库一致（方案 A）：
+
+- 本板 0 个带位号焊盘（机械板）→ `MULTI_BOARD_NO_REFDES_PADS` + 放行清单"不适用"；
+- 本板有焊盘、但裁剪后 0 个网络完全落在本板 → 放行清单"不适用（本板 0 网络）"，不阻止 PASS；
+- `MULTI_BOARD_PARTIAL` 文案按三种情形分别说明"按板裁剪 N/M / 本板 0 网络 / 本板无位号焊盘"。
+
+结果：11 块板该行状态与综合结论不再矛盾（如 PCB2 仍 PASS，状态"不适用"）。
+
+#### P2-6 manifest.json 版本写死
+
+`signoff/collect.py` 硬编码 `version: "0.1.0"`。改为 `manifest_version()`（=运行版本），
+`selftest` 增加断言 `manifest_version() == __version__`。
+
+### 新代码可验证
+
+- 新增 3 个变异体：区域绘制带孔焊盘（`region_pad`）、坐标整体缩放 ×2.54（`coordinate_scale`）、
+  无位号多 Board 包（`multi_board_mechanical`）；基准 40 → **43 个变异体，命中 43**。
+- `explain` 收录 `PAD_COORD_SCALE_MISMATCH`、`MULTI_BOARD_NO_REFDES_PADS`，并支持 `--code` 写法。
+
+### 25 板回归（v0.15.0 → v0.15.1）
+
+| 口径 | v0.15.0（基线） | v0.15.1 |
+| --- | --- | --- |
+| 结论分布 | PASS 4 / PWW 8 / INDET 9 / FAIL 2 / UNKNOWN 2 | PASS 5 / PWW 9 / INDET 11 / FAIL 0 / UNKNOWN 0 |
+| 与人工期望一致 | 21/25 | **24/25（原始标签）/ 25/25（修正 1 条标签后）** |
+| FAIL | 2 块（均为误报） | 0 |
+| 流程崩溃 | 2 块 | 0 |
+
+**期望标签修正 1 条**：RGY 灯板的人工期望是 `PASS_WITH_WARNINGS`（"折叠成一条 warn"），
+但 v0.15.1 定位并修掉了根因（单位反推缺陷），该板 IPC/pads/Gerber/CPL 逐项一致、无残留告警，
+按四态语义应为 `PASS`。已在证据文档记录修正理由与前后计数，原始标签文件保留不改。
+
+### 回归
+
+| 项 | 结果 |
+| --- | --- |
+| 单元测试 | 222 → **223** 全绿 |
+| 缺陷注入 | 43/43，`accepted=True` |
+| 干净板 | `PASS`，0 条 |
+| `selftest` | PASS（含 manifest 版本断言） |
+| 25 板回归 | 24/25 原始标签、25/25 修正标签；0 流程异常 |
+
 ## v0.15.0（2026-12-09）
 
 ### 按实测反馈（4 个工程 / 23 块 PCB）修正四类误报与两类范围问题

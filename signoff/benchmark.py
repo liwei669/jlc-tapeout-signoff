@@ -38,6 +38,10 @@ EXPECTED_MIN_SEVERITY = {
     "drill_shift": "info",
     # 多 Board 范围标记是范围说明，不是缺陷
     "multi_board": "info",
+    # 区域绘制焊盘/机械板是"口径/范围"提示；坐标整体缩放要给 warn 让人确认单位
+    "region_pad": "info",
+    "multi_board_mechanical": "info",
+    "coordinate_scale": "warn",
 }
 SEVERITY_RANK = {"info": 0, "warn": 1, "error": 2, "blocker": 3}
 
@@ -46,6 +50,7 @@ EXPECTED_KIND_COUNTS = {
     'cpl_side': 2, 'drill_delete': 1, 'drill_shift': 4, 'ipc_coverage': 1,
     'layer_shift': 8, 'multi_board': 1, 'netlist_drop': 1,
     'pad_coord_shift': 1, 'pad_missing': 4, 'short_bridge': 4, 'stackup_mismatch': 1,
+    'region_pad': 1, 'coordinate_scale': 1, 'multi_board_mechanical': 1,
 }
 
 

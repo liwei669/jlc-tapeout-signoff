@@ -47,11 +47,36 @@ class PackageData:
         return copy.deepcopy(self)
 
     def sampling_pads(self) -> PadTable:
-        """artwork 采样点：元件焊盘 + 过孔测试点。"""
-        pads: list[Pad] = list(self.ipc.pads) if self.ipc else []
+        """artwork 采样点：元件焊盘 + 过孔测试点。
+
+        几何以 pads.json（PCB 侧真实焊盘）为准，IPC-356 只提供身份（位号/引脚/网络）兜底：
+        实测 RA6E2 U1.2 的 IPC 记录缺 Y 尺寸、pads.json 是 1.9×5.4mm 的多边形焊盘，
+        只信 IPC 会把焊盘尺寸算成 0，孔径与区域绘制判据一起失效。
+        """
+        geometry = {pad.key: pad for pad in (self.pads.pads if self.pads else ()) if pad.key}
+        pads: list[Pad] = []
+        for pad in self.ipc.pads if self.ipc else ():
+            source = geometry.get(pad.key)
+            if source is not None:
+                pads.append(
+                    replace(
+                        pad,
+                        x=source.x,
+                        y=source.y,
+                        w=source.w,
+                        h=source.h,
+                        rotation=source.rotation,
+                        side=source.side or pad.side,
+                        plated=source.plated,
+                        hole_diameter=source.hole_diameter,
+                        polygon=source.polygon,
+                    )
+                )
+            else:
+                pads.append(pad)
         if self.ipc_vias:
             pads.extend(self.ipc_vias.pads)
-        return PadTable(pads=pads, source="ipc+via")
+        return PadTable(pads=pads, source="ipc+via+pcb_geometry")
 
 
 def _sha256(path: Path) -> str:

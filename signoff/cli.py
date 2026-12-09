@@ -190,6 +190,13 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 
     pkg = package_dir()
     print(f"使用样本：{pkg}")
+    # 自检第一条：manifest 版本必须与运行时版本一致（反馈里 manifest 曾写死 0.1.0）
+    from . import __version__ as _version
+    from .collect import manifest_version as _manifest_version
+
+    if _manifest_version() != _version:
+        print(f"自检失败：manifest 版本 {_manifest_version()} 与工具版本 {_version} 不一致")
+        return 2
     result = run_check(pkg, out_dir=args.out or (pkg.parent / "selftest"))
     print(_summary(result.report))
     for f in result.report.findings:
@@ -201,16 +208,17 @@ def cmd_explain(args: argparse.Namespace) -> int:
     """离线查问题代码：不连网、不需要 MCP 宿主。"""
     from .codes import SEVERITY_LABELS, SIGNOFF_CODES, explain_payload, lookup
 
-    if args.code:
-        info = lookup(args.code)
+    code = args.code or getattr(args, "code_flag", None)
+    if code:
+        info = lookup(code)
         if info is None:
-            print(f"未收录的问题代码：{args.code}")
+            print(f"未收录的问题代码：{code}")
             print(f"可用代码共 {len(SIGNOFF_CODES)} 个，运行 python -m signoff explain 查看全部。")
             return 1
         if args.json:
-            print(json.dumps({"code": args.code.upper(), **info}, ensure_ascii=False, indent=2))
+            print(json.dumps({"code": code.upper(), **info}, ensure_ascii=False, indent=2))
             return EXIT_PASS
-        print(f"代码：{args.code.upper()}")
+        print(f"代码：{code.upper()}")
         print(f"分类：{info.get('category', '')}　级别：{info.get('severity', '')}（{SEVERITY_LABELS.get(info.get('severity', ''), '')}）")
         print(f"含义：{info.get('meaning', '')}")
         if info.get("hint"):
@@ -371,6 +379,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     e = sub.add_parser("explain", help="查问题代码的中文含义（离线，不需要 MCP 宿主）")
     e.add_argument("code", nargs="?", default=None, help="问题代码，例如 ARTWORK_SHORT；省略则列出全部")
+    # 兼容两种写法：explain CODE 与 explain --code CODE（文档/回归脚本里两种都出现过）
+    e.add_argument("--code", dest="code_flag", default=None, help="问题代码（与位置参数等价）")
     e.add_argument("--json", action="store_true", help="输出 JSON")
     e.set_defaults(func=cmd_explain)
     return parser

@@ -1077,11 +1077,29 @@ class ExportShiftFoldingTest(unittest.TestCase):
         from signoff.check import _fold_coordinate_shifts
 
         findings = [
-            self._coord(f"R{index}", "1", "(1.000, 2.000)", "(342.399, 2.000)") for index in range(1, 8)
+            self._coord(f"R{index}", "1", f"({index}.000, 2.000)", f"({index + 341.399:.3f}, 2.000)")
+            for index in range(1, 8)
         ]
         out = _fold_coordinate_shifts(findings)
         codes = [f.code for f in out]
         self.assertIn("PAD_COORD_BOARD_OFFSET", codes)
+        self.assertNotIn("PAD_COORD_MISMATCH", codes)
+
+    def test_pad_coordinates_fold_scale_mismatch(self):
+        from signoff.check import _fold_coordinate_shifts
+
+        findings = [
+            self._coord(
+                f"R{index}",
+                "1",
+                f"({index * 2.0:.3f}, {index * 3.0:.3f})",
+                f"({index * 2.0 / 2.54:.3f}, {index * 3.0 / 2.54:.3f})",
+            )
+            for index in range(1, 8)
+        ]
+        out = _fold_coordinate_shifts(findings)
+        codes = [f.code for f in out]
+        self.assertIn("PAD_COORD_SCALE_MISMATCH", codes)
         self.assertNotIn("PAD_COORD_MISMATCH", codes)
 
     def test_cpl_fold_to_board_offset(self):
@@ -1122,3 +1140,12 @@ class MultiBoardSubsetTest(unittest.TestCase):
         subset, cross = _subset_s1_for_board(graph, {"U1", "R1"})
         self.assertEqual(set(subset.nets), {"N1"})
         self.assertEqual(cross, 1)
+
+class ManifestVersionTest(unittest.TestCase):
+    """manifest.version 必须跟着运行时版本走（反馈里曾写死 0.1.0）。"""
+
+    def test_manifest_version_matches_package_version(self):
+        import signoff
+        from signoff.collect import manifest_version
+
+        self.assertEqual(manifest_version(), signoff.__version__)

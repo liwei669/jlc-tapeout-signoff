@@ -642,15 +642,56 @@ def _fold_coordinate_shifts(findings: list[Finding]) -> list[Finding]:
     """
     if len(findings) <= 2:
         return findings
-    buckets: dict[tuple[float, float], list[Finding]] = {}
+    parsed: list[tuple[Finding, float, float, float, float]] = []
     for finding in findings:
         parts = (finding.actual or "").replace("(", "").replace(")", "").replace(",", " ").split()
         other = (finding.expected or "").replace("(", "").replace(")", "").replace(",", " ").split()
         try:
-            dx = round(float(parts[0]) - float(other[0]), 2)
-            dy = round(float(parts[1]) - float(other[1]), 2)
+            parsed.append((finding, float(parts[0]), float(parts[1]), float(other[0]), float(other[1])))
         except (ValueError, IndexError):
             return findings
+
+    # 整体缩放：38 个焊盘一起差同一个比例（实测 2.5396 = mil/0.001in 口径错位），
+    # 平移分桶下每个 dx/dy 都不同，永远折不起来。这里先按"坐标比值"识别。
+    ratios: list[float] = []
+    for _, actual_x, actual_y, expected_x, expected_y in parsed:
+        for actual_value, expected_value in ((actual_x, expected_x), (actual_y, expected_y)):
+            if abs(actual_value) < 2.0 or abs(expected_value) < 2.0:
+                continue  # 靠近原点的坐标比值噪声大
+            ratios.append(expected_value / actual_value)
+    if len(ratios) >= 5:
+        ratios.sort()
+        median = ratios[len(ratios) // 2]
+        if median > 0:
+            close = [value for value in ratios if abs(value / median - 1.0) <= 0.01]
+            if len(close) >= 0.9 * len(ratios):
+                samples = [f"{f.refdes}.{f.pin}" for f, *_ in parsed[:10]]
+                kept_scale = [
+                    Finding(
+                        code="PAD_COORD_SCALE_MISMATCH",
+                        severity="warn",
+                        message=(
+                            f"{len(parsed)} 个焊盘的 IPC-356 与 PCB 坐标相差同一个比例 "
+                            f"×{median:.4f}（{len(close)}/{len(ratios)} 个采样点在 ±1% 内）："
+                            "这是导出单位/缩放口径不一致（例如 0.0001in 与 0.001in、mil 与 mm 混用），"
+                            "不是每个焊盘各自跑偏；请确认两套导出的单位后重导"
+                        ),
+                        expected="同一坐标单位",
+                        actual=f"整体缩放 ×{median:.4f}",
+                        evidence={
+                            "scale": round(median, 6),
+                            "ratio_samples": [round(value, 6) for value in close[:10]],
+                            "count": len(parsed),
+                            "samples": samples,
+                        },
+                    )
+                ]
+                return kept_scale
+
+    buckets: dict[tuple[float, float], list[Finding]] = {}
+    for finding, actual_x, actual_y, expected_x, expected_y in parsed:
+        dx = round(actual_x - expected_x, 2)
+        dy = round(actual_y - expected_y, 2)
         buckets.setdefault((dx, dy), []).append(finding)
     vector, group = max(buckets.items(), key=lambda item: len(item[1]))
     if len(group) < 2:
@@ -1726,6 +1767,10 @@ def _fold_cpl_board_offset(findings: list[Finding]) -> list[Finding]:
             dy = round(float(parts[1]) - float(pose[1]), 1)
         except (ValueError, IndexError):
             return findings
+        # 零向量不是"整板偏移"：这是 CPL_POSE_ORIGIN_MISMATCH 这类"坐标相同、语义不同"的
+        # info，保留原级别，不能被折叠升级成 warn（实测 RA6E2 18 个器件被误折叠）。
+        if abs(dx) < 0.05 and abs(dy) < 0.05:
+            continue
         buckets.setdefault((dx, dy), []).append(finding)
     vector, group = max(buckets.items(), key=lambda item: len(item[1]))
     if len(group) < 5 or len(group) < 0.5 * len(findings):
@@ -2067,20 +2112,46 @@ def run_check_data(
     s1_effective = s1
     if multi_scope:
         stats["multi_board"] = multi_scope
-        # 按板对账：把 S1 裁剪到本 PCB 的位号，能判的网络照常判，跨板网络登记不可判。
+        # 按板对账：把 S1 裁剪到本 PCB 的位号，能判的网络照常判，跨板网络只做范围说明。
         board_refs = {pad.refdes for pad in (pads.pads if pads else ()) if pad.refdes}
         cross_nets = 0
+        subset = {
+            "board_refs": len(board_refs),
+            "nets_in_board": 0,
+            "cross_board_nets": 0,
+            "nets_total": len(s1.nets) if s1 else 0,
+        }
         if s1 and board_refs:
             s1_effective, cross_nets = _subset_s1_for_board(s1, board_refs)
-            stats["s1_board_subset"] = {
-                "board_refs": len(board_refs),
-                "nets_in_board": len(s1_effective.nets),
-                "cross_board_nets": cross_nets,
-                "nets_total": len(s1.nets),
-            }
-            # 跨板网络是"不在本次范围"，不是"判不了"：写进 MULTI_BOARD_PARTIAL 与放行清单，
-            # 不登记为不可判（否则每个多 Board 单包都会被拖成 INDETERMINATE）。
-        executed = bool(s1_effective and s1_effective.nets)
+            subset.update(
+                {
+                    "nets_in_board": len(s1_effective.nets),
+                    "cross_board_nets": cross_nets,
+                }
+            )
+        elif s1:
+            # 本板没有带位号的焊盘（机械板/纯结构板）：无法按板裁剪，
+            # 但也不能引用不存在的统计（v0.15.0 在这里抛 KeyError 把两块板判成 UNKNOWN）。
+            s1_effective = NetGraph({}, source=getattr(s1, "source", ""))
+            report.mark_unjudged(
+                "MULTI_BOARD_NO_REFDES_PADS",
+                "s1-s2",
+                "本 PCB 没有任何带位号的焊盘（机械板/结构板），S1↔S2 源侧对账不适用",
+            )
+            report.findings.append(
+                Finding(
+                    code="MULTI_BOARD_NO_REFDES_PADS",
+                    severity="info",
+                    message=(
+                        "本 PCB 没有任何带位号的焊盘（机械板/结构板）：S1↔S2 源侧对账不适用，"
+                        "其余检查照常执行"
+                    ),
+                    expected="原理图网表能与本板焊盘逐脚对账",
+                    actual="本板无位号焊盘",
+                )
+            )
+        stats["s1_board_subset"] = subset
+        executed = bool(subset["nets_in_board"])
         report.findings.append(
             Finding(
                 code="MULTI_BOARD_PARTIAL",
@@ -2090,12 +2161,16 @@ def run_check_data(
                     f"本包只含其中的 {multi_scope['chosen'] or '一个 PCB'}"
                     "（原理图网表覆盖整个工程）；"
                     + (
-                        f"S1 已按本 PCB 的 {stats['s1_board_subset']['board_refs']} 个位号裁剪后执行对账"
-                        f"（{stats['s1_board_subset']['nets_in_board']} 个网络完全落在本板"
+                        f"S1 已按本 PCB 的 {subset['board_refs']} 个位号裁剪后执行对账"
+                        f"（{subset['nets_in_board']} 个网络完全落在本板"
                         + (f"，另有 {cross_nets} 个跨板网络不判定" if cross_nets else "")
                         + "）"
                         if executed
-                        else "本包缺少可用网表子集，S1↔S2 跳过"
+                        else (
+                            "本 PCB 没有带位号的焊盘，S1↔S2 源侧对账不适用（机械板/结构板）"
+                            if subset["board_refs"] == 0
+                            else f"S1 裁剪后本板 0 个网络（{cross_nets} 个网络跨板），S1↔S2 源侧对账不适用"
+                        )
                     )
                     + "；artwork 用 PCB 焊盘划分对照，结论只覆盖该 PCB"
                 ),
@@ -2105,8 +2180,8 @@ def run_check_data(
             )
         )
 
-    # 源侧一致性（多 Board 工程用裁剪后的本板子集）
-    source_graph = s1_effective
+    # 源侧一致性（多 Board 工程用裁剪后的本板子集；本板 0 网络时跳过）
+    source_graph = s1_effective if (s1_effective is not None and s1_effective.nets) else None
     if source_graph is not None and s2_graph is not None:
         source_findings = _timed(stats, "topology_s1_s2", lambda: _check_topology(source_graph, s2_graph))
         # 引脚级差异只作提示：两极元件脚号镜像、位号命名差异都会落到这里

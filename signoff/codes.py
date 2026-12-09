@@ -35,6 +35,20 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "PCB 焊盘数据（S2）里有这个引脚，原理图网表（S1）里没有。",
         "hint": "确认该焊盘是否被误当成器件引脚（测试点/定位孔），或 PCB 改版后原理图未同步。"
     },
+    "PAD_COORD_SCALE_MISMATCH": {
+        "category": "焊盘与坐标",
+        "severity": "warn",
+        "meaning": "IPC-356 与 PCB 焊盘坐标整体相差同一个比例（如 ×2.54），通常是两套导出单位"
+        "（mil / mm / 0.001in / 0.0001in）口径不一致，而不是每个焊盘各自跑偏。",
+        "hint": "核对两套导出的坐标单位后重导；不要按逐脚差异改封装。"
+    },
+    "MULTI_BOARD_NO_REFDES_PADS": {
+        "category": "服务",
+        "severity": "info",
+        "meaning": "多 Board 工程里本 PCB 没有任何带位号的焊盘（机械板/结构板），"
+        "S1↔S2 源侧对账不适用，其余检查照常执行。",
+        "hint": "这类板按结构件签核即可，不需要重编号或补网表。"
+    },
     "PAD_COORD_ANCHOR_SHIFT": {
         "category": "焊盘与坐标",
         "severity": "warn",

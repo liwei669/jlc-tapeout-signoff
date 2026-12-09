@@ -613,6 +613,20 @@ def _pad_raster_coverage(
     total = 0
     copper = 0
     hole_r = hole_mm / 2.0 if hole_mm > 0 else 0.0
+    polygon = getattr(pad, "polygon", ()) or ()
+
+    def inside_polygon(px_mm: float, py_mm: float) -> bool:
+        inside = False
+        count = len(polygon)
+        for index in range(count):
+            x1, y1 = polygon[index]
+            x2, y2 = polygon[(index + 1) % count]
+            if (y1 > py_mm) != (y2 > py_mm):
+                x_cross = x1 + (py_mm - y1) * (x2 - x1) / (y2 - y1)
+                if x_cross >= px_mm:
+                    inside = not inside
+        return inside
+
     for name in layers:
         labels = labels_by_layer.get(name)
         if labels is None:
@@ -620,6 +634,8 @@ def _pad_raster_coverage(
         for px_mm in xs:
             for py_mm in ys:
                 if hole_r and math.hypot(px_mm - pad.x, py_mm - pad.y) <= hole_r:
+                    continue
+                if polygon and not inside_polygon(px_mm, py_mm):
                     continue
                 total += 1
                 col, row = tr.to_px(px_mm, py_mm)
@@ -873,12 +889,20 @@ def build_connectivity(
     all_holes = [hole for drill in drills for hole in (drill.holes or ())]
     pad_hole_mm: dict[tuple[str, str], float] = {}
     for pad in pads.pads:
+        # pads.json 自带孔径时优先用它：实测 RA6E2 的 1.14mm 孔不在 Excellon 档位里，
+        # 只按钻孔匹配会让带孔焊盘退化成"无孔"，区域绘制判据直接失效。
+        if getattr(pad, "hole_diameter", 0.0):
+            pad_hole_mm[pad.key] = float(pad.hole_diameter)
+            continue
         best = None
+        # 匹配容差按焊盘尺寸放宽：孔在焊盘内但中心不重合（长圆形焊盘）也要能配上
+        short_side = min(pad.w or 0.0, pad.h or 0.0)
+        tolerance = max(0.25, 0.45 * short_side) if short_side else 0.25
         for hole in all_holes:
             if not getattr(hole, "plated", True):
                 continue
             distance = math.hypot(hole.x - pad.x, hole.y - pad.y)
-            if distance > 0.25:
+            if distance > tolerance:
                 continue
             if best is None or distance < best[0]:
                 best = (distance, hole.diameter)
@@ -1040,7 +1064,10 @@ def build_connectivity(
             result.pad_offset_layer[pad.key] = worst[0]
         # 没有自己的闪光、但焊盘区域里确实有铜：这是"区域绘制焊盘"（G36/G37 画的大焊盘、
         # 带孔多边形焊盘），不能用闪光覆盖率判缺铜，也不能用最近闪光判偏移（那是别人的盘）。
-        if not _pad_has_flash(pad, layers, flash_indexes):
+        # 区域绘制焊盘：闪光覆盖率不足（没有自己的 D03 闪光，或者只匹配到邻座小闪光），
+        # 但焊盘区域里确实有铜。只看"有没有任何闪光"会漏掉"邻座闪光被误认"的情况。
+        flash_cover = _aggregate_pad_geometry(pad, details)[0] if details else 0.0
+        if flash_cover < 0.75:
             raster_cover = _pad_raster_coverage(
                 {name: rasters[name].labels for name in layers}, tr, pad, layers, hole_mm
             )

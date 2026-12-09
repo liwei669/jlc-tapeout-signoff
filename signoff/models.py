@@ -35,6 +35,12 @@ class Pad:
     side: str = UNKNOWN
     plated: bool = True
     source: str = UNKNOWN
+    # 焊盘自带孔径（mm）：pads.json 的 hole 字段。钻孔档位里可能没有这个直径
+    # （实测 RA6E2 的 1.14mm 孔就不在 Excellon 档位里），采样与区域绘制判据要用它兜底。
+    hole_diameter: float = 0.0
+    # 多边形焊盘的外形点列（mm）：POLYGON 焊盘的 w/h 由外接框给出，
+    # 但逐像素覆盖率需要点列才能排除外接框里的空白角。
+    polygon: tuple[tuple[float, float], ...] = ()
 
     @property
     def key(self) -> Pin:
@@ -369,6 +375,13 @@ class Report:
             source_detail = (
                 f"多 Board 工程按板裁剪：本板 {subset.get('nets_in_board')} 个网络已对账"
                 + (f"，{subset.get('cross_board_nets')} 个跨板网络不判" if subset.get("cross_board_nets") else "")
+            )
+        elif subset.get("board_refs") == 0:
+            source_status, source_detail = "不适用", "本 PCB 没有带位号的焊盘（机械板/结构板），S1↔S2 不适用"
+        elif subset:
+            source_status = "不适用"
+            source_detail = (
+                f"按板裁剪后本板 0 个网络（{subset.get('cross_board_nets', 0)} 个网络跨板），S1↔S2 不适用"
             )
         elif stats.get("multi_board"):
             source_status, source_detail = "未执行", "多 Board 工程只含一个 PCB，S1↔S2 按范围跳过"

@@ -276,7 +276,7 @@ def render_html(report: Report, *, crops: list[dict] | None = None) -> str:
     if checklist:
         rows = []
         for item in checklist:
-            color = {"通过": "#1a7f37", "需人工确认": "#9a6700", "未执行": "#8250df", "不通过": "#cf222e"}.get(
+            color = {"通过": "#1a7f37", "需人工确认": "#9a6700", "未执行": "#8250df", "不适用": "#57606a", "不通过": "#cf222e"}.get(
                 item["status"], "#57606a"
             )
             rows.append(

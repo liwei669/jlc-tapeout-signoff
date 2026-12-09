@@ -342,21 +342,33 @@ def detect_units(table: PadTable, reference: PadTable) -> float | None:
     而智能家居 / MP4573 两块真实板上导出的是 0.001 mm —— 不修正的话整板焊盘会错位
     一个固定比例，所有坐标核对与 artwork 采样都会假报。
     """
-    pads = [p for p in table.pads if p.pin or p.refdes.upper() != "VIA"]
-    ref = [p for p in reference.pads]
-    if len(pads) < 2 or len(ref) < 2:
+    # 只拿"与 pads.json 同 (位号, 引脚) 的焊盘"比跨度：过孔/测试点没有参考焊盘，
+    # 把它们算进来会把跨度放大，单位就被反推成更小的值（RGY 灯板 2.54 倍错位即此原因）。
+    ref_by_key = {(pad.refdes, pad.pin): pad for pad in reference.pads if pad.pin}
+    matched = [
+        (pad, ref_by_key[pad.key])
+        for pad in table.pads
+        if pad.pin and pad.key in ref_by_key
+    ]
+    if len(matched) < 2:
         return None
+    wants: list[float] = []
     for axis in ("x", "y"):
-        span_ipc = max(getattr(p, axis) for p in pads) - min(getattr(p, axis) for p in pads)
-        span_ref = max(getattr(p, axis) for p in ref) - min(getattr(p, axis) for p in ref)
+        ipc_vals = [getattr(pad, axis) for pad, _ in matched]
+        ref_vals = [getattr(ref, axis) for _, ref in matched]
+        span_ipc = max(ipc_vals) - min(ipc_vals)
+        span_ref = max(ref_vals) - min(ref_vals)
         if span_ipc <= 0 or span_ref <= 0:
             continue
-        # 当前坐标是按 DEFAULT_MM_PER_UNIT 算出来的，先还原成原始单位值再挑候选
+        # 当前坐标是按 DEFAULT_MM_PER_UNIT 算出来的，先还原成原始单位值
         raw_span = span_ipc / DEFAULT_MM_PER_UNIT
-        want = span_ref / raw_span  # 期望的 mm/原始单位
-        best = min(UNIT_CANDIDATES, key=lambda c: abs(math.log(c / want)))
-        if abs(math.log(best / want)) < math.log(1.5):
-            return best
+        wants.append(span_ref / raw_span)  # 期望的 mm/原始单位
+    if not wants:
+        return None
+    want = sum(wants) / len(wants)
+    best = min(UNIT_CANDIDATES, key=lambda c: abs(math.log(c / want)))
+    if abs(math.log(best / want)) < math.log(1.5):
+        return best
     return None
 
 

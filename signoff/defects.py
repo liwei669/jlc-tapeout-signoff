@@ -10,7 +10,7 @@ from typing import Callable
 
 import numpy as np
 
-from .models import BOTTOM, THROUGH, TOP, Draw, Flash, Hole, Pad, _is_unknown_net
+from .models import BOTTOM, THROUGH, TOP, Draw, Flash, Hole, Pad, Region, _is_unknown_net
 from .package import PackageData
 
 ARTWORK_CODES = (
@@ -424,6 +424,141 @@ def _mark_multi_board(data: PackageData) -> Mutant:
     )
 
 
+def _region_drawn_hole_pad(data: PackageData) -> Mutant:
+    """把一个焊盘改成"区域绘制 + 带孔多边形"（反馈实证 RA6E2 U1.2 的形状）。
+
+    变异体只改内存对象：焊盘几何换成多边形 + 孔径，Gerber 里删掉闪光、改画一块带孔的
+    方形区域。期望：命中 ARTWORK_PAD_REGION_DRAWN，且不报 ARTWORK_PAD_INCOMPLETE。
+    """
+    target = None
+    index = None
+    candidates = [p for p in data.pads.pads if p.side in (TOP, BOTTOM)] if data.pads else []
+    for i, pad in enumerate(data.pads.pads if data.pads else ()):
+        if pad.side not in (TOP, BOTTOM) or not pad.net or _is_unknown_net(pad.net):
+            continue
+        if target is None or min(pad.w or 0, pad.h or 0) > min(target.w or 0, target.h or 0):
+            target, index = pad, i
+    if target is None:
+        return Mutant(name="region_drawn_pad", kind="region_pad", codes=(), apply=lambda: None, undo=lambda: None)
+    half_w = max(target.w, 1.4) / 2.0
+    half_h = max(target.h, 1.4) / 2.0
+    polygon = (
+        (target.x - half_w, target.y - half_h),
+        (target.x + half_w, target.y - half_h),
+        (target.x + half_w, target.y + half_h),
+        (target.x - half_w, target.y + half_h),
+    )
+    hole_r = min(half_w, half_h) * 0.35
+    hole_points = tuple(
+        (target.x + hole_r * np.cos(angle), target.y + hole_r * np.sin(angle))
+        for angle in np.linspace(0, 2 * np.pi, 16, endpoint=False)
+    )
+    original_pad = target
+    flash_layers = [name for name in (TOP, BOTTOM) if name in data.images]
+
+    def apply() -> None:
+        if index is not None:
+            data.pads.pads[index] = replace(
+                original_pad,
+                polygon=polygon,
+                hole_diameter=hole_r * 2,
+                plated=True,
+                w=half_w * 2,
+                h=half_h * 2,
+            )
+        for name in flash_layers:
+            img = data.images[name]
+            kept = []
+            for flash in img.flashes:
+                if abs(flash.x - original_pad.x) < 0.15 and abs(flash.y - original_pad.y) < 0.15:
+                    continue
+                kept.append(flash)
+            img.flashes = kept
+            img.regions.append(
+                Region(points=polygon, layer=name, dark=True, holes=(hole_points,))
+            )
+
+    def undo() -> None:
+        if index is not None:
+            data.pads.pads[index] = original_pad
+        for name in flash_layers:
+            img = data.images[name]
+            img.regions = [r for r in img.regions if r.points != polygon]
+            img.flashes.append(
+                Flash(
+                    x=original_pad.x,
+                    y=original_pad.y,
+                    shape="rect",
+                    w=original_pad.w or 1.0,
+                    h=original_pad.h or 1.0,
+                    rotation=original_pad.rotation or 0.0,
+                    layer=name,
+                    dark=True,
+                )
+            )
+
+    return Mutant(
+        name="region_drawn_hole_pad",
+        kind="region_pad",
+        codes=("ARTWORK_PAD_REGION_DRAWN",),
+        apply=apply,
+        undo=undo,
+        detail="把焊盘改成区域绘制 + 带孔多边形（RA6E2 U1.2 形状），应只报区域绘制提示、不报缺铜",
+    )
+
+
+def _scale_pad_coordinates(data: PackageData, factor: float = 2.54) -> Mutant:
+    """把 pads.json 坐标整体放大 2.54 倍，模拟两套导出单位口径不一致。"""
+    original = list(data.pads.pads)
+
+    def apply() -> None:
+        data.pads.pads = [
+            replace(pad, x=pad.x * factor, y=pad.y * factor, w=(pad.w or 0.0) * factor, h=(pad.h or 0.0) * factor)
+            for pad in original
+        ]
+
+    def undo() -> None:
+        data.pads.pads = list(original)
+
+    return Mutant(
+        name=f"coordinate_scale_x{factor:g}",
+        kind="coordinate_scale",
+        codes=("PAD_COORD_SCALE_MISMATCH",),
+        apply=apply,
+        undo=undo,
+        detail=f"PCB 焊盘坐标整体缩放 ×{factor:g}，模拟 IPC 与 pads.json 单位口径不一致",
+    )
+
+
+def _no_refdes_multi_board(data: PackageData) -> Mutant:
+    """多 Board 工程 + 本板没有任何带位号焊盘（机械板），验证不再崩溃。"""
+    original_pads = list(data.pads.pads) if data.pads else []
+    original_info = dict(data.pcb_info or {})
+
+    def apply() -> None:
+        if data.pads is not None:
+            data.pads.pads = []
+        data.pcb_info = {
+            "boards": [{"name": "Board1"}, {"name": "Board2"}],
+            "pcbs": [{"name": "PCB1"}, {"name": "PCB2"}],
+            "current": {"name": "PCB1", "board": "Board1"},
+        }
+
+    def undo() -> None:
+        if data.pads is not None:
+            data.pads.pads = list(original_pads)
+        data.pcb_info = original_info
+
+    return Mutant(
+        name="multi_board_no_refdes_pads",
+        kind="multi_board_mechanical",
+        codes=("MULTI_BOARD_NO_REFDES_PADS",),
+        apply=apply,
+        undo=undo,
+        detail="多 Board 工程 + 本板无带位号焊盘（机械板），应登记不适用而不是崩溃",
+    )
+
+
 def _pick_pad_pairs(data: PackageData, layer: str, limit: int) -> list[tuple[Pad, Pad]]:
     pads = [
         p for p in data.ipc.pads if p.side == layer and not _is_unknown_net(p.net)
@@ -512,4 +647,10 @@ def build_mutants(data: PackageData) -> list[Mutant]:
             pin = sorted(pins)[0]
             mutants.append(_drop_net_pin(data, net, pin))
             break
+
+    # 反馈里"新代码没被验证"的三类：区域绘制带孔焊盘、坐标整体缩放、无位号多 Board 包
+    if data.pads is not None:
+        mutants.append(_region_drawn_hole_pad(data))
+        mutants.append(_scale_pad_coordinates(data))
+        mutants.append(_no_refdes_multi_board(data))
     return mutants

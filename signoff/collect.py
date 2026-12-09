@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from . import __version__
+
 import hashlib
 import json
 import os
@@ -158,6 +160,11 @@ def run_cli(cli: str, args: list[str], *, timeout: float = 120.0) -> subprocess.
             step=args[0],
             detail=(exc.stdout or "")[-2000:] if isinstance(exc.stdout, str) else "",
         ) from exc
+
+
+def manifest_version() -> str:
+    """manifest 里写的工具版本：必须与 `python -m signoff --version` 一致。"""
+    return __version__
 
 
 def _parse_envelope(proc: subprocess.CompletedProcess, step: str) -> dict:
@@ -479,7 +486,7 @@ def collect(
 
     manifest = {
         "tool": "tapeout-signoff",
-        "version": "0.1.0",
+        "version": manifest_version(),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "project": str(project_arg),
         "session_id": session,

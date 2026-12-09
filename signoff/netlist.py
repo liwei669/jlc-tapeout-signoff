@@ -180,17 +180,47 @@ def parse_pads_json(data, source: str = "") -> PadTable:
 
         pad_spec = detail.get("pad")
         width = height = 0.0
+        polygon: tuple[tuple[float, float], ...] = ()
         if isinstance(pad_spec, (list, tuple)) and pad_spec:
-            if len(pad_spec) >= 3:
+            shape = str(pad_spec[0]).upper()
+            if shape == "POLYGON":
+                # 点列形如 ["POLYGON", [x0, y0, "L", x1, y1, ...]]（单位 mil），
+                # 也可能已拍平；两种都按数字对流式配对。
+                raw = pad_spec[1] if len(pad_spec) == 2 and isinstance(pad_spec[1], (list, tuple)) else pad_spec[1:]
+                coords: list[float] = []
+
+                def _flatten(values) -> None:
+                    for value in values:
+                        if isinstance(value, (list, tuple)):
+                            _flatten(value)
+                        elif isinstance(value, (int, float)):
+                            coords.append(float(value))
+
+                _flatten(raw)
+                points_mil = [
+                    (coords[index], coords[index + 1]) for index in range(0, len(coords) - 1, 2)
+                ]
+                if points_mil:
+                    polygon = tuple((x * MIL_TO_MM, y * MIL_TO_MM) for x, y in points_mil)
+                    xs = [pt[0] for pt in points_mil]
+                    ys = [pt[1] for pt in points_mil]
+                    # w/h 保持 mil 口径，与其它形状一致（Pad 构造时统一乘 MIL_TO_MM）
+                    width = max(xs) - min(xs)
+                    height = max(ys) - min(ys)
+            elif len(pad_spec) >= 3:
                 width = _to_float(pad_spec[1]) or 0.0
                 height = _to_float(pad_spec[2]) or 0.0
             elif len(pad_spec) == 2:
                 width = height = _to_float(pad_spec[1]) or 0.0
+        hole = detail.get("hole")
+        hole_diameter = 0.0
+        if isinstance(hole, (list, tuple)) and len(hole) >= 2:
+            if str(hole[0]).upper() in ("ROUND", "CIRCLE"):
+                hole_diameter = (_to_float(hole[1]) or 0.0) * MIL_TO_MM
 
         rotation = _to_float(detail.get("rotation")) or 0.0
         layer_value = _to_float(detail.get("layer"))
         layer = int(layer_value) if layer_value is not None else None
-        hole = detail.get("hole")
         side, plated = _side_from_layer(layer, hole, detail.get("metallization"))
 
         table.pads.append(
@@ -206,6 +236,8 @@ def parse_pads_json(data, source: str = "") -> PadTable:
                 side=side,
                 plated=plated,
                 source=table.source,
+                hole_diameter=hole_diameter,
+                polygon=polygon,
             )
         )
 
