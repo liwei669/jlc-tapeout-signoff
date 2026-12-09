@@ -144,6 +144,7 @@ def _artwork_findings(
     ambiguous_refs: set[str] | None = None,
     two_pin_refs: set[str] | None = None,
     stats: dict | None = None,
+    images: dict | None = None,
 ) -> list[Finding]:
     """把 artwork 的物理连通域与 S1 网络划分对照，区分开路/短路/焊盘缺失/对位偏差。
 
@@ -387,6 +388,9 @@ def _artwork_findings(
         )
 
     # 6) 焊盘中心偏移：整层对位偏差（连通性可能还通，但焊接会偏）
+    flash_indexes_local = {
+        name: raster._FlashIndex(img) for name, img in (images or {}).items() if getattr(img, "flashes", None)
+    }
     for pin, (dx, dy) in conn.pad_offset.items():
         mag = (dx * dx + dy * dy) ** 0.5
         if mag <= 0.15:
@@ -395,6 +399,27 @@ def _artwork_findings(
             continue
         if pin in sampling_only or str(pin[0]).upper().startswith("VIA"):
             continue
+        # 铜中心是按采样铜块算的：走线/铺铜/热焊盘辐条会把重心拉偏，不是焊盘真的移了。
+        # 闪光坐标（Gerber 图元位置）才是判定"焊盘位置"的权威证据：
+        # 闪光位置正常就跳过这条，避免把"有走线连进来的焊盘"全报成偏移。
+        sample = pad_map.get(pin)
+        if sample is not None and flash_indexes_local:
+            # 只看"铜中心偏移最大的那一层"的闪光：通孔焊盘顶层正常、底层偏了，
+            # 不能因为顶层合格就放过这层的偏移。
+            worst_layer = conn.pad_offset_layer.get(pin) or ""
+            layers = [worst_layer] if worst_layer in flash_indexes_local else _pad_layers_of(sample)
+            flash_offset = None
+            for layer in layers:
+                index = flash_indexes_local.get(layer)
+                if index is None:
+                    continue
+                flash = index.closest(sample.x, sample.y, 2.0)
+                if flash is None:
+                    continue
+                offset = ((flash.x - sample.x) ** 2 + (flash.y - sample.y) ** 2) ** 0.5
+                flash_offset = offset if flash_offset is None else min(flash_offset, offset)
+            if flash_offset is not None and flash_offset <= 0.12:
+                continue
         sample = pad_map.get(pin)
         findings.append(
             Finding(
@@ -977,7 +1002,7 @@ def _fine_verify(
     fine_config = replace(config, resolution_mm=fine_res, max_pixels=budget_pixels)
     try:
         fine_conn = raster.build_connectivity(images, drills, pads, fine_config)
-        fine_findings = _artwork_findings(graph_s1, fine_conn, **kwargs)
+        fine_findings = _artwork_findings(graph_s1, fine_conn, images=images, **kwargs)
     except Exception as exc:  # noqa: BLE001 - 复核失败不影响主结论
         stats["fine_verify"] = f"failed:{type(exc).__name__}:{exc}"
         return findings
@@ -1872,6 +1897,7 @@ def run_check_data(
                 ambiguous_refs=ambiguous_refs,
                 two_pin_refs=two_pin_refs,
                 stats=stats,
+                images=images,
             ),
         )
         art.extend(_timed(stats, "pad_positions", lambda: _check_flash_positions(images, ipc, mechanical_refs)))

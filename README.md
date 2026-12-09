@@ -66,7 +66,7 @@ MCP 配置（Claude Desktop / Cursor / VS Code 通用，路径换成实际值）
 | **数字** | 缺陷注入 40/40 召回、干净板 0 误报、215 个离线用例、单板完整产物 1.45–1.85s |
 | **一条命令** | `python -m signoff selftest`（离线，不需要 EDA，不需要联网） |
 | **产物** | 带坐标的 JSON/Markdown/HTML 报告、板面证据图、每条问题的 4 倍放大定位图、一页 A4 签核单 PDF、可归档的离线证据包 |
-| **最近更新** | v0.12.0：实测 11 层 RK3588 旗舰板（已量产），修掉三类真实导出缺口（过孔测试点误判焊盘、连接器引脚名/号、网络名大小写），10 error → 0；记录见 [oshwhub-flagship-board](docs/evidence/oshwhub-flagship-board.md) |
+| **最近更新** | v0.13.0：焊盘偏移改为以 Gerber 闪光坐标为准，11 层旗舰板告警 162 → 6、8 层样例 FAIL → INDETERMINATE；记录见 [oshwhub-flagship-board](docs/evidence/oshwhub-flagship-board.md) |
 | **接口** | CLI 六条子命令（collect / check / selftest / benchmark / batch / explain）+ stdio MCP 服务 5 个工具（Claude Desktop / Cursor / VS Code 可直接接） |
 
 - **只读**：导出前复制工程副本，前后各做一次 SHA256 快照，原工程零改动。

@@ -23,7 +23,7 @@ pip install -r requirements.txt
 python -m signoff --version
 ```
 
-The last line should print `tapeout-signoff 0.12.0`. If dependency downloads stall, use a mirror:
+The last line should print `tapeout-signoff 0.13.0`. If dependency downloads stall, use a mirror:
 `pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple`.
 
 ## 2. Offline first run, no EDA needed (about 2 minutes)
