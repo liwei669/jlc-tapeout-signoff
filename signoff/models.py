@@ -309,6 +309,11 @@ class Report:
         return out
 
     def finalize(self) -> "Report":
+        # 签核流程自身异常时，结论必须是 UNKNOWN（结果不可用），
+        # 不能因为带着 blocker 级别就被读成"板子有问题"。
+        if any(f.code == "SIGNOFF_CRASH" for f in self.findings):
+            self.verdict = "UNKNOWN"
+            return self
         counts = self.counts()
         if counts.get("blocker") or counts.get("error"):
             # 已证实的缺陷优先：即使有判不了的项，结论也是 FAIL

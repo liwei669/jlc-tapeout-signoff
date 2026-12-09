@@ -161,6 +161,36 @@ SIGNOFF_CODES: dict[str, dict[str, str]] = {
         "meaning": "PCB 焊盘上有这个位号，BOM 里缺失：会漏贴。",
         "hint": "补齐 BOM 位号或标记不贴（DNP）。"
     },
+    "DRILL_HOLE_MISSING": {
+        "category": "叠层与工艺",
+        "severity": "error",
+        "meaning": "金属化孔焊盘在钻孔文件里没有对应的孔（1mm 内找不到）。钻孔文件是独立物理事实，与连通性建模无关。",
+        "hint": "确认钻孔文件是否为该 PCB 导出；确实缺孔时板厂会漏钻，焊盘无法导通。"
+    },
+    "DRILL_HOLE_OFFSET": {
+        "category": "叠层与工艺",
+        "severity": "warn",
+        "meaning": "钻孔中心与焊盘中心偏移 >0.15mm（>0.35mm 判 error）；会削环宽、破盘。",
+        "hint": "检查钻孔文件原点/单位是否与 Gerber 一致，或是否为孔位导错。"
+    },
+    "DUPLICATE_REFDES_IDENTITY": {
+        "category": "网表一致性",
+        "severity": "error",
+        "meaning": "同一位号对应多个物理器件（例如一块板里有 12 个 C1）。位号+引脚号不再唯一标识器件，按位号做的网表与贴片对账会把它们压成一个。",
+        "hint": "在 EDA 里重新编号（re-annotate）后重新导出；未修复前，涉及这些位号的合并/分裂结论不判定。"
+    },
+    "CPL_INSTANCE_COUNT_MISMATCH": {
+        "category": "贴片（CPL）",
+        "severity": "error",
+        "meaning": "重复位号在 PCB 上的物理实例数与贴片文件行数不一致，会出现漏贴或错贴。",
+        "hint": "核对贴片文件是否为该 PCB 导出、是否漏了重复位号中的某几个实例。"
+    },
+    "SIGNOFF_SCOPE_PARTIAL": {
+        "category": "服务",
+        "severity": "info",
+        "meaning": "本次签核的证据范围不完整（缺网表/焊盘/IPC，或跳过了物理连通性检查）；结论只覆盖已检查的部分。",
+        "hint": "补齐缺失的源文件后重跑；只看源侧用 --no-artwork 时结论不代表物理铜正确。"
+    },
     "BOM_SCOPE_EXCLUDED": {
         "category": "BOM",
         "severity": "info",

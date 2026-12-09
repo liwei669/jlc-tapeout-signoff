@@ -36,13 +36,20 @@ def discover_packages(root: str | Path) -> list[Path]:
 
 def _overall_verdict(items: list[dict]) -> tuple[str, dict]:
     counts = {"blocker": 0, "error": 0, "warn": 0, "info": 0}
+    if not items:
+        # 一个制造包都没找到：这是"没有签核任何东西"，不能返回 PASS
+        return "UNKNOWN", counts
     for item in items:
         for key, value in (item.get("counts") or {}).items():
             counts[key] = counts.get(key, 0) + value
-    if any(item["verdict"] == "FAIL" for item in items) or counts.get("blocker") or counts.get("error"):
+    if any(item["verdict"] == "FAIL" for item in items):
         return "FAIL", counts
+    # 签核流程跑不起来（UNKNOWN）优先于按条数判失败：它的 blocker 是流程异常，
+    # 不是板子的缺陷，不能把整批结论读成"这些板都有问题"。
     if any(item["verdict"] == "UNKNOWN" for item in items):
         return "UNKNOWN", counts
+    if counts.get("blocker") or counts.get("error"):
+        return "FAIL", counts
     if any(item["verdict"] == "INDETERMINATE" for item in items):
         return "INDETERMINATE", counts
     if any(item["verdict"] == "PASS_WITH_WARNINGS" for item in items) or counts.get("warn"):
@@ -101,6 +108,8 @@ def run_batch(
         "counts": counts,
         "items": items,
     }
+    if not items:
+        summary["warnings"] = [f"在 {base} 下没有找到制造包（以 gerber.zip 为标志），本次没有签核任何一块板"]
     (out_base / "batch-summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     (out_base / "batch-summary.md").write_text(render_markdown(summary), encoding="utf-8")
     summary["summary_json"] = str(out_base / "batch-summary.json")
@@ -149,6 +158,9 @@ def render_markdown(summary: dict) -> str:
                 lines.append("")
                 lines.append(f"报告：`{report_json}`")
             lines.append("")
-    lines.append("")
-    lines.append("逐块的完整报告在各自输出目录下（report.json / index.html / signoff.pdf / crops/）。")
+    if not summary["items"]:
+        lines.extend(["", "没有找到制造包：本次没有签核任何一块板，结论为 UNKNOWN（不是通过）。"])
+    else:
+        lines.append("")
+        lines.append("逐块的完整报告在各自输出目录下（report.json / index.html / signoff.pdf / crops/）。")
     return "\n".join(lines)

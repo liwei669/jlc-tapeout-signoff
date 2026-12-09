@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -32,6 +33,7 @@ from signoff.check import check_with_guard  # noqa: E402
 from signoff.codes import VERDICT_LABELS  # noqa: E402
 
 SEVERITY_KEYS = ("blocker", "error", "warn", "info")
+VALID_VERDICTS = {"PASS", "PASS_WITH_WARNINGS", "INDETERMINATE", "FAIL"}
 
 
 def find_packages(root: Path) -> list[Path]:
@@ -46,18 +48,28 @@ def find_packages(root: Path) -> list[Path]:
 
 
 def label_for(package: Path, root: Path) -> str:
-    """给每个包一个稳定的名字：<父目录>-<包名>，避免同名 package 冲突。"""
-    try:
-        relative = package.relative_to(root)
-    except ValueError:
-        relative = Path(package.name)
-    parts = [part for part in relative.parts if part not in ("package",)]
-    name = "-".join(parts) if parts else package.parent.name
-    return name.replace("\\", "-").replace("/", "-")
+    """内容寻址的回归 ID：跨重导出目录/重命名稳定，并绑定实际输入字节。"""
+    digest = hashlib.sha256()
+    files = sorted(path for path in package.rglob('*') if path.is_file())
+    if not files:
+        raise ValueError(f"制造包没有输入文件：{package}")
+    for path in files:
+        relative = path.relative_to(package).as_posix().encode('utf-8')
+        payload = path.read_bytes()
+        digest.update(len(relative).to_bytes(8, 'big'))
+        digest.update(relative)
+        digest.update(len(payload).to_bytes(8, 'big'))
+        digest.update(payload)
+    return f"board-{digest.hexdigest()}"
+
+
+def display_name(package: Path) -> str:
+    return package.parent.name if package.name == 'package' else package.name
 
 
 def run_one(package: Path, out_root: Path, with_artwork: bool) -> dict:
-    out_dir = out_root / label_for(package, package.parents[0])
+    package_id = label_for(package, package.parent)
+    out_dir = out_root / package_id
     result = check_with_guard(package, out_dir=out_dir, with_artwork=with_artwork)
     report = result.report
     counts = report.counts()
@@ -70,49 +82,80 @@ def run_one(package: Path, out_root: Path, with_artwork: bool) -> dict:
         "roles": roles,
         "project": report.project,
         "out_dir": str(out_dir),
+        "input_identity": package_id,
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="带标签的板级回归（误报率统计）")
+    parser = argparse.ArgumentParser(description="带内容身份和严格标签校验的板级回归")
     parser.add_argument("--root", required=True, help="制造包根目录（递归查找 gerber.zip）")
     parser.add_argument("--expect", default=None, help="人工标注的期望结论 JSON")
     parser.add_argument("--out", default="out/regression", help="输出目录")
-    parser.add_argument("--no-artwork", action="store_true", help="跳过 Gerber 反推（更快，只看源侧）")
+    parser.add_argument("--no-artwork", action="store_true", help="跳过 Gerber 反推（只允许无标签诊断，不能作为完整签核回归）")
     args = parser.parse_args(argv)
 
     root = Path(args.root).resolve()
     packages = find_packages(root)
-    if not packages:
+    if not root.is_dir() or not packages:
         print(f"没有在 {root} 下找到制造包（以 gerber.zip 为标志）")
-        return 1
+        return 2
 
     expectations: dict[str, dict] = {}
     if args.expect:
-        expectations = json.loads(Path(args.expect).read_text(encoding="utf-8"))
+        try:
+            loaded = json.loads(Path(args.expect).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"期望标签无法读取：{exc}")
+            return 2
+        if not isinstance(loaded, dict):
+            print("期望标签必须是 JSON 对象，以内容寻址的制造包 ID 为键。")
+            return 2
+        expectations = loaded
+        if args.no_artwork:
+            print("带标签回归不能使用 --no-artwork；这会跳过物理铜连通性检查。")
+            return 2
+        for key, value in expectations.items():
+            if not isinstance(key, str) or not key.startswith('board-') or not isinstance(value, dict):
+                print(f"无效标签项：{key!r}；键必须是内容寻址 board-... ID，值必须是对象。")
+                return 2
+            if value.get('expect') not in VALID_VERDICTS:
+                print(f"无效期望结论：{key} -> {value.get('expect')!r}")
+                return 2
+            if not isinstance(value.get('note'), str) or not value['note'].strip():
+                print(f"标签 {key} 缺少说明：note 必须记录独立真值依据或待确认范围。")
+                return 2
 
     out_root = Path(args.out).resolve()
     out_root.mkdir(parents=True, exist_ok=True)
 
+    package_ids = [label_for(package, root) for package in packages]
+    if len(set(package_ids)) != len(package_ids):
+        print("发现内容完全相同的重复制造包；请去重或只为唯一输入建立一条标签。")
+        return 2
+    if expectations:
+        unmatched = sorted(set(expectations) - set(package_ids))
+        unlabelled = sorted(set(package_ids) - set(expectations))
+        if unmatched or unlabelled:
+            print(f"标签与制造包必须一一对应；未匹配标签={unmatched}，未标注制造包={unlabelled}")
+            return 2
+
     rows = []
     for index, package in enumerate(packages, 1):
-        name = label_for(package, root)
-        print(f"[{index}/{len(packages)}] {name} …", end="", flush=True)
+        package_id = label_for(package, root)
+        name = display_name(package)
+        print(f"[{index}/{len(packages)}] {name} ({package_id}) …", end="", flush=True)
         try:
             info = run_one(package, out_root / name, with_artwork=not args.no_artwork)
         except Exception as exc:  # noqa: BLE001 - 单包失败不影响整体回归
             print(f" 异常：{exc}")
-            rows.append({"name": name, "verdict": "UNKNOWN", "error": str(exc)})
+            rows.append({"name": name, "id": package_id, "package": str(package), "verdict": "UNKNOWN", "error": str(exc), "judgement": "流程异常"})
             continue
-        expected = expectations.get(name, {}).get("expect")
-        note = expectations.get(name, {}).get("note", "")
+        expected = expectations.get(package_id, {}).get("expect")
+        note = expectations.get(package_id, {}).get("note", "")
         judgement = ""
         if expected:
-            if expected == "FAIL":
-                judgement = "漏判" if info["verdict"] in ("PASS", "PASS_WITH_WARNINGS") else "符合"
-            else:
-                judgement = "误报" if info["verdict"] == "FAIL" else "符合"
-        info.update({"name": name, "expected": expected, "note": note, "judgement": judgement})
+            judgement = "符合" if info["verdict"] == expected else "结论不符"
+        info.update({"name": name, "id": package_id, "package": str(package), "expected": expected, "note": note, "judgement": judgement})
         rows.append(info)
         print(
             f" {info['verdict']:18s}"
@@ -136,13 +179,14 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     lines = ["# 板级回归结果", "", f"- 根目录：`{summary['root']}`", f"- 制造包：{summary['packages']} 个", ""]
-    lines.append("| 包 | 结论 | blocker | error | warn | info | 不可判 | 期望 | 判定 | 说明 |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| 包 | 内容 ID | 结论 | blocker | error | warn | info | 不可判 | 期望 | 判定 | 说明 |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for row in rows:
         counts = row.get("counts") or {}
         lines.append(
-            "| {name} | {verdict} | {b} | {e} | {w} | {i} | {unjudged} | {expected} | {judgement} | {note} |".format(
+            "| {name} | `{identity}` | {verdict} | {b} | {e} | {w} | {i} | {unjudged} | {expected} | {judgement} | {note} |".format(
                 name=row.get("name", ""),
+                identity=row.get('id', ''),
                 verdict=row.get("verdict", ""),
                 b=counts.get("blocker", 0),
                 e=counts.get("error", 0),
@@ -162,8 +206,9 @@ def main(argv: list[str] | None = None) -> int:
         "判定口径：",
         "",
         "- **误报** = 人工标注的期望不是 FAIL，工具却 FAIL；这是要优先修的项。",
-        "- **漏判** = 人工标注的期望是 FAIL，工具却给出 PASS / PASS_WITH_WARNINGS。",
-        "- **不可判**（INDETERMINATE）不计入误报，也不代表通过，需要人工确认。",
+        "- 带标签回归要求完整状态精确匹配；FAIL→INDETERMINATE、INDETERMINATE→PASS 等也算结论不符。",
+        "- **不可判**（INDETERMINATE）不代表通过；标签必须写独立人工依据或明确的未知范围。",
+        "- 期望标签必须覆盖全部且仅覆盖发现的制造包，结论包含实际输入内容 ID。",
     ]
     (out_root / "regression.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -172,7 +217,9 @@ def main(argv: list[str] | None = None) -> int:
     if summary["judgements"]:
         print("人工标注比对：" + "  ".join(f"{k}={v}" for k, v in sorted(summary["judgements"].items())))
     print(f"报告：{out_root / 'regression.md'}")
-    return 0 if summary["judgements"].get("误报", 0) == 0 else 2
+    failures = summary["judgements"].get("结论不符", 0) + summary["judgements"].get("流程异常", 0)
+    failures += sum(1 for row in rows if row.get('expected') and row.get('judgement') != '符合')
+    return 2 if failures else 0
 
 
 if __name__ == "__main__":

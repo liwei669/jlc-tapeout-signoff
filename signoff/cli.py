@@ -208,7 +208,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
 
 
 def cmd_benchmark(args: argparse.Namespace) -> int:
-    from .benchmark import run_benchmark
+    from .benchmark import acceptance_problems, run_benchmark
     from .fixtures import package_dir
 
     package = Path(args.target).resolve() if args.target else package_dir()
@@ -224,7 +224,10 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     missed = [r for r in summary["mutants"] if not r["detected"]]
     for r in missed:
         print(f"  未命中：{r['name']}（期望 {r['expected_codes']}，实际 {r['codes']}）")
-    return EXIT_PASS if summary["recall"] >= 0.8 and not clean["error_or_blocker"] else EXIT_FAIL
+    problems = acceptance_problems(summary, kinds=set(args.kinds) if args.kinds else None)
+    for problem in problems:
+        print(f'基准验收失败：{problem}')
+    return EXIT_FAIL if problems else EXIT_PASS
 
 
 def build_parser() -> argparse.ArgumentParser:

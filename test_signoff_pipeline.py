@@ -366,10 +366,12 @@ class PipelineTest(unittest.TestCase):
             (bad / "bom.csv").unlink()
 
             summary = run_batch(root, out_root=Path(tmp) / "batch-out")
-            self.assertEqual(summary["verdict"], "FAIL")
+            # 缺文件是"签核流程没法跑"，结论必须是 UNKNOWN（结果不可用），
+            # 不能读成"这块板有问题"；批量总体取最坏结果，所以是 UNKNOWN。
+            self.assertEqual(summary["verdict"], "UNKNOWN")
             by_name = {item["name"]: item for item in summary["items"]}
             self.assertEqual(by_name["good"]["verdict"], "PASS")
-            self.assertEqual(by_name["bad"]["verdict"], "FAIL")
+            self.assertEqual(by_name["bad"]["verdict"], "UNKNOWN")
             codes = [finding["code"] for finding in by_name["bad"]["findings"]]
             self.assertIn("SIGNOFF_CRASH", codes)
 
@@ -626,3 +628,76 @@ class PipelineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class EvidenceScopeTest(unittest.TestCase):
+    """缺证据/跳过检查必须显式不可判——不能把"没检查"读成"没问题"。"""
+
+    def setUp(self) -> None:
+        self.package = Path(__file__).resolve().parent / "signoff" / "fixtures" / "ch224k"
+
+    def test_no_artwork_is_indeterminate_not_pass(self):
+        from signoff.check import check_with_guard
+
+        result = check_with_guard(self.package, with_artwork=False)
+        report = result.report
+        self.assertEqual(report.verdict, "INDETERMINATE")
+        codes = [item["code"] for item in report.unjudged]
+        self.assertIn("ARTWORK_CHECK_SKIPPED", codes)
+        self.assertIn("SIGNOFF_SCOPE_PARTIAL", {f.code for f in report.findings})
+
+    def test_missing_required_file_is_unknown(self):
+        import shutil
+        import tempfile
+
+        from signoff.check import check_with_guard
+
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "package"
+            shutil.copytree(self.package, package)
+            (package / "bom.csv").unlink()
+            report = check_with_guard(package).report
+        self.assertEqual(report.verdict, "UNKNOWN")
+        self.assertIn("SIGNOFF_CRASH", {f.code for f in report.findings})
+
+    def test_empty_batch_is_unknown(self):
+        import tempfile
+
+        from signoff.batch import run_batch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "empty"
+            root.mkdir()
+            summary = run_batch(root, out_root=Path(tmp) / "out")
+        self.assertEqual(summary["verdict"], "UNKNOWN")
+        self.assertEqual(summary["packages"], 0)
+        self.assertTrue(summary.get("warnings"))
+
+    def test_complete_package_has_no_scope_gap(self):
+        from signoff.check import check_with_guard
+
+        report = check_with_guard(self.package).report
+        self.assertEqual(report.verdict, "PASS")
+        self.assertEqual(report.unjudged, [])
+        self.assertNotIn("SIGNOFF_SCOPE_PARTIAL", {f.code for f in report.findings})
+
+
+class GateScopeTest(unittest.TestCase):
+    """门控只降级连通性结论，独立几何证据必须保留原严重程度。"""
+
+    def test_only_connectivity_codes_are_downgraded(self):
+        from signoff.check import _downgrade_connectivity
+        from signoff.models import Finding
+
+        findings = [
+            Finding(code="ARTWORK_SHORT", severity="blocker", message="短路"),
+            Finding(code="ARTWORK_OPEN", severity="error", message="开路"),
+            Finding(code="ARTWORK_PAD_POSITION", severity="error", message="焊盘位置偏差"),
+            Finding(code="ARTWORK_PAD_OFFSET", severity="warn", message="焊盘铜中心偏移"),
+        ]
+        out = _downgrade_connectivity(findings)
+        by_code = {f.code: f.severity for f in out}
+        self.assertEqual(by_code["ARTWORK_SHORT"], "info")
+        self.assertEqual(by_code["ARTWORK_OPEN"], "info")
+        # 独立几何证据不受连通性门控影响
+        self.assertEqual(by_code["ARTWORK_PAD_POSITION"], "error")
+        self.assertEqual(by_code["ARTWORK_PAD_OFFSET"], "warn")

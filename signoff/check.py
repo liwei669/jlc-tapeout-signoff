@@ -367,6 +367,147 @@ def _pair_by_position(
     return matched
 
 
+def _split_ambiguous(findings: list, refs: set[str], stats: dict, stage: str) -> list:
+    """把"涉及重复位号"的结论从结果里摘出来，只统计数量，不输出假差异。"""
+    if not refs:
+        return findings
+    kept = []
+    dropped = 0
+    for finding in findings:
+        if _touches_refdes(finding, refs):
+            dropped += 1
+            continue
+        kept.append(finding)
+    if dropped:
+        stats[f"{stage}_skipped_duplicate_identity"] = dropped
+    return kept
+
+
+def _duplicate_refdes(data) -> dict[str, int]:
+    """找出"同一位号对应多个物理器件"的情况（PCB 位姿与 CPL 两源取最大值）。
+
+    真实开源板上确实存在：一块板里 12 个 C1、5 个 C2。这时 `(位号, 引脚号)`
+    不再是唯一的物理对象身份，按位号做的集合运算会把不同器件压成一个。
+    """
+    counts: dict[str, int] = {}
+    components = getattr(data, "components", None)
+    if components is not None:
+        for comp in components.components:
+            if comp.refdes:
+                counts[comp.refdes] = counts.get(comp.refdes, 0) + 1
+    cpl = getattr(data, "cpl", None)
+    if cpl is not None:
+        per_ref: dict[str, int] = {}
+        for place in cpl.placements:
+            if place.refdes:
+                per_ref[place.refdes] = per_ref.get(place.refdes, 0) + 1
+        for ref, count in per_ref.items():
+            counts[ref] = max(counts.get(ref, 0), count)
+    return {ref: count for ref, count in sorted(counts.items()) if count > 1}
+
+
+def _pin_refdes(text: str) -> str:
+    value = str(text or "")
+    return value.rsplit(".", 1)[0] if "." in value else value
+
+
+def _touches_refdes(finding, refs: set[str]) -> bool:
+    """这条结论是否依赖了身份不唯一的位号。"""
+    if not refs:
+        return False
+    if (finding.refdes or "") in refs:
+        return True
+    evidence = finding.evidence or {}
+    for key in ("pins_moved", "pins_merged", "pins_kept", "pins_from_primary"):
+        for pin in evidence.get(key) or []:
+            if _pin_refdes(pin) in refs:
+                return True
+    for part in (finding.net or "").replace(" + ", ",").split(","):
+        if _pin_refdes(part) in refs:
+            return True
+    return False
+
+
+def _check_cpl_instances(cpl, board, duplicates: dict[str, int]) -> list[Finding]:
+    """重复位号：按坐标把 CPL 行与器件实例一一配对，逐个实例检查。
+
+    按位号取最后一个实例会漏掉前面的每一个物理器件（实测：把真实 v1.0 主板的
+    第一个 C1 旋转 90° 后，旧实现完全没有反应）。
+    """
+    findings: list[Finding] = []
+    comps_all = list(board.components) if board is not None else []
+    for ref, count in sorted(duplicates.items()):
+        comps = [c for c in comps_all if c.refdes == ref]
+        places = [p for p in cpl.placements if p.refdes == ref]
+        if len(comps) != len(places):
+            findings.append(
+                Finding(
+                    code="CPL_INSTANCE_COUNT_MISMATCH",
+                    severity="error",
+                    message=(
+                        f"位号 {ref} 在 PCB 上有 {len(comps)} 个物理器件，贴片文件里却有 {len(places)} 行；"
+                        "位号重复时无法一一对应，会漏贴或错贴"
+                    ),
+                    refdes=ref,
+                    expected=f"{len(comps)} 行",
+                    actual=f"{len(places)} 行",
+                    evidence={"components": len(comps), "placements": len(places), "duplicate_count": count},
+                )
+            )
+            continue
+        remaining = list(range(len(comps)))
+        for place in sorted(places, key=lambda p: (round(p.y, 3), round(p.x, 3))):
+            index = min(
+                remaining,
+                key=lambda i: ((comps[i].x - place.x) ** 2 + (comps[i].y - place.y) ** 2, i),
+            )
+            remaining.remove(index)
+            comp = comps[index]
+            label = f"{ref}#{index + 1}"
+            position = _cpl_position_finding(label, comp, place, None)
+            if position is not None:
+                findings.append(position)
+            diff = abs((place.rotation - comp.rotation + 180.0) % 360.0 - 180.0)
+            if diff > 1.0:
+                symmetric = _is_symmetric_180(label, comp, diff)
+                findings.append(
+                    Finding(
+                        code="CPL_ROTATION_SYMMETRIC" if symmetric else "CPL_ROTATION_MISMATCH",
+                        severity="info" if symmetric else "error",
+                        message=(
+                            f"{label}（重复位号 {ref} 的第 {index + 1} 个实例）贴片旋转角 {place.rotation:.1f}° "
+                            f"与 PCB 位姿 {comp.rotation:.1f}° 相差 180.0°，两脚对称件电气等价"
+                            if symmetric
+                            else f"{label}（重复位号 {ref} 的第 {index + 1} 个实例）贴片旋转角 "
+                            f"{place.rotation:.1f}° 与 PCB 位姿 {comp.rotation:.1f}° 相差 {diff:.1f}°，会贴错方向"
+                        ),
+                        refdes=label,
+                        x=place.x,
+                        y=place.y,
+                        expected=f"{comp.rotation:.1f}°",
+                        actual=f"{place.rotation:.1f}°",
+                        evidence={"duplicate_refdes": ref, "instance": index + 1},
+                    )
+                )
+            side = (place.side or "").strip().upper()[:1]
+            expect = {"top": "T", "bottom": "B"}.get(comp.side, "")
+            if side and expect and side != expect:
+                findings.append(
+                    Finding(
+                        code="CPL_SIDE_MISMATCH",
+                        severity="error",
+                        message=f"{label} 在 PCB 上位于{'顶层' if expect == 'T' else '底层'}，贴片文件却标为 {place.side}",
+                        refdes=label,
+                        x=place.x,
+                        y=place.y,
+                        expected=expect,
+                        actual=place.side,
+                        evidence={"duplicate_refdes": ref, "instance": index + 1},
+                    )
+                )
+    return findings
+
+
 def _check_pad_coordinates(ipc: PadTable, pads: PadTable) -> list[Finding]:
     findings: list[Finding] = []
     ipc_groups: dict[tuple[str, str], list] = {}
@@ -513,6 +654,141 @@ def _restrict_graph(graph: NetGraph, pins: set) -> NetGraph:
     return NetGraph(nets=nets, source=graph.source)
 
 
+def _check_drill_vs_pads(
+    drills, ipc: PadTable | None, ipc_vias: PadTable | None, mechanical_refs: set[str] | None = None
+) -> list[Finding]:
+    """钻孔文件 vs 焊盘/过孔：删孔与孔偏的独立几何证据。
+
+    这条检查不依赖铜连通性建模，所以不会被 artwork 门控降级：
+    焊盘在 IPC 里是金属化孔的、钻孔文件里那个位置没有孔（或孔偏了），
+    就是板厂做不出来的事实，而不是"模型判不了"。
+    """
+    findings: list[Finding] = []
+    plated: list = []
+    seen_holes: set[tuple[float, float, float]] = set()
+    for drill in drills or ():
+        for hole in getattr(drill, "holes", ()) or ():
+            if not getattr(hole, "plated", False):
+                continue
+            # 同一块板可能同时导出 PTH 与 PTH_Via 两个钻孔文件，孔会重复出现；
+            # 不去重会把"同一个槽孔的两个端"误当成"两个不同孔"。
+            key = (round(hole.x, 3), round(hole.y, 3), round(float(hole.diameter), 3))
+            if key in seen_holes:
+                continue
+            seen_holes.add(key)
+            plated.append(hole)
+    mechanical = mechanical_refs or set()
+    anchors: list = []
+    if ipc is not None:
+        anchors.extend(
+            pad
+            for pad in ipc.pads
+            if str(getattr(pad, "side", "")) == THROUGH and (pad.refdes or "") not in mechanical
+        )
+    if ipc_vias is not None:
+        anchors.extend(pad for pad in ipc_vias.pads if (pad.refdes or "") not in mechanical)
+    # 结构孔/安装孔常常是非金属化孔（或同一位号多焊盘共用孔环），不能按"金属化孔焊盘"要求钻孔
+    anchors = [pad for pad in anchors if pad.refdes or pad.pin]
+    # 尺寸退化（w/h 为 0）的焊盘是导出异常，不是可钻的焊盘：模块的邮票孔/半孔常这样导出
+    anchors = [
+        pad
+        for pad in anchors
+        if float(getattr(pad, "w", 0) or 0) > 0.01 and float(getattr(pad, "h", 0) or 0) > 0.01
+    ]
+    if anchors and not plated:
+        # 有金属化孔焊盘/过孔，但钻孔文件里一个金属化孔都没有：钻孔文件漏导出或整批被删。
+        findings.append(
+            Finding(
+                code="DRILL_HOLE_MISSING",
+                severity="error",
+                message=(
+                    f"{len(anchors)} 个金属化孔焊盘/过孔在钻孔文件里找不到任何金属化孔"
+                    "（钻孔文件漏导出、或全部被删）——板厂无法钻孔，全板不通"
+                ),
+                expected=f"至少 {len(anchors)} 个金属化孔",
+                actual="0 个",
+                evidence={"anchors": len(anchors), "plated_holes": 0},
+            )
+        )
+        return findings
+    if not plated or not anchors:
+        return findings
+    for pad in anchors:
+        near = [
+            (math.hypot(hole.x - pad.x, hole.y - pad.y), hole)
+            for hole in plated
+            if abs(hole.x - pad.x) <= 2.0 and abs(hole.y - pad.y) <= 2.0
+        ]
+        if not near:
+            near = [(math.hypot(hole.x - pad.x, hole.y - pad.y), hole) for hole in plated]
+        near.sort(key=lambda item: item[0])
+        # 长圆/腰形孔由多个钻孔叠成：两端孔到焊盘中心的距离几乎相等、方向相反。
+        # 单个孔心必然偏离焊盘中心，不能据此判孔偏。
+        if len(near) >= 2:
+            is_slot = False
+            candidates = near[:4]
+            for i in range(len(candidates)):
+                for j in range(i + 1, len(candidates)):
+                    d1, h1 = candidates[i]
+                    d2, h2 = candidates[j]
+                    if abs(d1 - d2) > 0.1:
+                        continue
+                    dot = (h1.x - pad.x) * (h2.x - pad.x) + (h1.y - pad.y) * (h2.y - pad.y)
+                    if dot < 0:
+                        is_slot = True
+                        break
+                if is_slot:
+                    break
+            if is_slot:
+                continue
+        best = near[0] if near else None
+        if best is None:
+            continue
+        offset, hole = best
+        if offset > 1.0:
+            findings.append(
+                Finding(
+                    code="DRILL_HOLE_MISSING",
+                    severity="error",
+                    message=(
+                        f"{pad.refdes}.{pad.pin} 是金属化孔焊盘，但钻孔文件里 1mm 内没有对应的孔"
+                        f"（最近的孔在 {offset:.2f}mm 外）——板厂做不出这个孔，会漏钻或孔位错"
+                    ),
+                    net=pad.net,
+                    refdes=pad.refdes,
+                    pin=pad.pin,
+                    x=pad.x,
+                    y=pad.y,
+                    expected="孔位于焊盘中心",
+                    actual=f"最近孔偏移 {offset:.3f}mm",
+                    evidence={"nearest_hole_mm": round(offset, 4)},
+                )
+            )
+            continue
+        if offset > 0.35:
+            severity = "error"
+        elif offset > 0.15:
+            severity = "warn"
+        else:
+            continue
+        findings.append(
+            Finding(
+                code="DRILL_HOLE_OFFSET",
+                severity=severity,
+                message=f"{pad.refdes}.{pad.pin} 的钻孔中心相对焊盘中心偏移 {offset:.3f}mm（孔偏会削环宽/破盘）",
+                net=pad.net,
+                refdes=pad.refdes,
+                pin=pad.pin,
+                x=pad.x,
+                y=pad.y,
+                expected="<=0.15 mm",
+                actual=f"{offset:.3f} mm",
+                evidence={"nearest_hole_mm": round(offset, 4)},
+            )
+        )
+    return findings
+
+
 def _check_topology(s1: NetGraph, s2: NetGraph) -> list[Finding]:
     """S1 ↔ S2 的拓扑等价检查（两极元件不看引脚编号）。
 
@@ -559,6 +835,21 @@ def _check_topology(s1: NetGraph, s2: NetGraph) -> list[Finding]:
     return findings
 
 
+# 只有"由连通性推导"的结论会因建模失效而不可信；焊盘位置、偏移、覆盖率
+# 是独立几何证据（Gerber 闪光坐标 vs IPC 坐标），不应被同一个门控一并降级。
+CONNECTIVITY_ARTWORK_CODES = frozenset({"ARTWORK_SHORT", "ARTWORK_OPEN", "ARTWORK_POUR_CONNECTED"})
+
+
+def _downgrade_connectivity(findings: list) -> list:
+    """把连通性推导类结论降为 info；独立几何证据保持原严重程度。"""
+    return [
+        replace(f, severity="info")
+        if f.code in CONNECTIVITY_ARTWORK_CODES and f.severity in ("blocker", "error")
+        else f
+        for f in findings
+    ]
+
+
 def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, limit: float = 0.05) -> list[Finding]:
     """artwork 建模置信度门控。
 
@@ -594,17 +885,14 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
         stats["artwork_gate_reason"] = "mega_short"
         worst = max(mega_shorts, key=lambda f: len((f.net or "").split("+")))
         mega_count = len([part for part in (worst.net or "").split("+") if part.strip()])
-        out = [
-            replace(f, severity="info") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
-            for f in findings
-        ]
+        out = _downgrade_connectivity(findings)
         out.append(
             Finding(
                 code="ARTWORK_MODEL_LOW_CONFIDENCE",
                 severity="warn",
                 message=(
                     f"有一条 artwork 短路把 {mega_count} 个网络连成同一块铜（超过 {mega_nets} 个），"
-                    "判为平面层/铺铜隔离带建模失效而非真实缺陷；本次物理连通性判不了（不可判），需人工复核铺铜"
+                    "判为平面层/铺铜隔离带建模失效而非真实缺陷；本次物理连通性结论不可信（判不了），但焊盘位置/偏移/覆盖率等独立几何证据保留原严重程度，需人工复核铺铜"
                 ),
                 expected="短路应只涉及少量网络",
                 actual=f"单条短路涉及 {mega_count} 个网络",
@@ -626,10 +914,7 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
         stats["artwork_gate_reason"] = "multi_net_short"
         worst = max(multi_net_shorts, key=lambda f: len((f.net or "").split("+")))
         net_count = len([part for part in (worst.net or "").split("+") if part.strip()])
-        out = [
-            replace(f, severity="info") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
-            for f in findings
-        ]
+        out = _downgrade_connectivity(findings)
         out.append(
             Finding(
                 code="ARTWORK_MODEL_LOW_CONFIDENCE",
@@ -657,10 +942,7 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
     if hole_ratio > 0.3 and threatening:
         stats["artwork_gated"] = True
         stats["artwork_gate_reason"] = "hole_conflict"
-        out = [
-            replace(f, severity="info") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f
-            for f in findings
-        ]
+        out = _downgrade_connectivity(findings)
         out.append(
             Finding(
                 code="ARTWORK_MODEL_LOW_CONFIDENCE",
@@ -686,7 +968,10 @@ def _gate_artwork(findings: list[Finding], s1: NetGraph | None, stats: dict, lim
     if conflicts < 3 or ratio <= limit:
         return findings
     stats["artwork_gated"] = True
-    out = [replace(f, severity="info") if f.code.startswith("ARTWORK_") and f.severity in ("blocker", "error") else f for f in findings]
+    stats["artwork_downgraded_codes"] = sorted(
+        {f.code for f in findings if f.code in CONNECTIVITY_ARTWORK_CODES and f.severity in ("blocker", "error")}
+    )
+    out = _downgrade_connectivity(findings)
     out.append(
         Finding(
             code="ARTWORK_MODEL_LOW_CONFIDENCE",
@@ -839,11 +1124,13 @@ def _nearest_flash_offset(pad, indexes: dict, limit: float = 2.0) -> float | Non
 
 def _flash_pad_finding(pad, indexes: dict) -> Finding | None:
     best = _nearest_flash_offset(pad, indexes)
-    if best is None or best <= 0.05:
+    # 栅格 0.05mm，单像素量化就是 0.05；阈值必须高于量化误差，
+    # 0.1mm 内视为同位置，0.1-0.3mm 提示，>0.3mm 才判对位错误。
+    if best is None or best <= 0.1:
         return None
     return Finding(
         code="ARTWORK_PAD_POSITION",
-        severity="error",
+        severity="error" if best > 0.3 else "warn",
         message=f"焊盘 {pad.refdes}.{pad.pin} 的 Gerber 闪光位置与 IPC 坐标相差 {best:.3f}mm（层偏/坐标导错）",
         net=pad.net,
         refdes=pad.refdes,
@@ -998,15 +1285,20 @@ def _is_symmetric_180(ref: str, comp, diff: float) -> bool:
     return bool(_SYMMETRIC_2PAD.search(digest))
 
 
-def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None) -> list[Finding]:
+def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None, duplicates: dict[str, int] | None = None) -> list[Finding]:
     """贴片文件 vs PCB 器件位姿：位号/坐标/旋转/板面四项对账。
 
     这是 S4 的核心对账——CPL 和器件位姿是两条独立导出路径，
     转错 90/180 度、坐标偏移、把底层件当顶层贴，都会在这里露出来。
     """
     findings: list[Finding] = []
+    dup = duplicates or {}
     comps = board.by_refdes() if board is not None else {}
     placements = cpl.by_refdes()
+    # 重复位号由 _check_cpl_instances 按物理实例单独处理，这里跳过，避免"取最后一个"
+    for ref in dup:
+        comps.pop(ref, None)
+        placements.pop(ref, None)
     for ref in sorted(set(comps) - set(placements)):
         findings.append(
             Finding(code="CPL_COMPONENT_MISSING", severity="error", message=f"PCB 上有器件 {ref}，贴片坐标缺失（会漏贴）", refdes=ref)
@@ -1062,6 +1354,8 @@ def _check_cpl_vs_board(cpl: PlacementTable, board, pads=None) -> list[Finding]:
                     actual=place.side,
                 )
             )
+    if dup:
+        findings.extend(_check_cpl_instances(cpl, board, dup))
     return findings
 
 
@@ -1234,6 +1528,34 @@ def run_check_data(
     # 多 Board 工程只导出了其中一个 PCB：S1 覆盖整个工程，不能和单板对账
     multi_scope = _multi_board_scope(data)
     s2_graph = graph_from_pads(pads.pads, source="pcb_pads") if pads else None
+
+    # 物理对象身份：位号重复时 (位号, 引脚号) 不是唯一身份，按位号做的集合运算
+    # 会把不同器件压成一个，从而误报"网络合并/分裂"。先诊断，再决定能不能下结论。
+    duplicates = _duplicate_refdes(data)
+    ambiguous_refs = set(duplicates)
+    if duplicates:
+        shown = "、".join(f"{ref}×{count}" for ref, count in list(duplicates.items())[:12])
+        more = "" if len(duplicates) <= 12 else f" 等 {len(duplicates)} 个位号"
+        report.findings.append(
+            Finding(
+                code="DUPLICATE_REFDES_IDENTITY",
+                severity="error",
+                message=(
+                    f"{len(duplicates)} 个位号对应多个物理器件（{shown}{more}）："
+                    "同一位号+引脚号出现在不同坐标，位号无法唯一标识器件。"
+                    "按位号做的网表/贴片对账对这些器件不可靠，需要先去重标注（重新编号）"
+                ),
+                expected="每个位号唯一对应一个物理器件",
+                actual=f"{len(duplicates)} 个位号重复",
+                evidence={"duplicates": dict(list(duplicates.items())[:50])},
+            )
+        )
+        report.mark_unjudged(
+            "DUPLICATE_REFDES_IDENTITY",
+            "s1-s2",
+            f"{len(duplicates)} 个位号重复，涉及这些位号的网表合并/分裂结论本次不予判定（身份不唯一）",
+        )
+        stats["duplicate_refdes"] = dict(list(duplicates.items())[:50])
     if multi_scope:
         stats["multi_board"] = multi_scope
         report.findings.append(
@@ -1254,18 +1576,34 @@ def run_check_data(
 
     # 源侧一致性
     if s1 and s2_graph and not multi_scope:
-        report.findings.extend(_timed(stats, "topology_s1_s2", lambda: _check_topology(s1, s2_graph)))
+        source_findings = _timed(stats, "topology_s1_s2", lambda: _check_topology(s1, s2_graph))
         # 引脚级差异只作提示：两极元件脚号镜像、位号命名差异都会落到这里
-        findings = _timed(stats, "compare_s1_s2", lambda: compare.compare_graphs(s1, s2_graph, "S1", "S2"))
-        report.findings.extend(_downgrade_pin_findings(findings))
+        source_findings.extend(
+            _downgrade_pin_findings(
+                _timed(stats, "compare_s1_s2", lambda: compare.compare_graphs(s1, s2_graph, "S1", "S2"))
+            )
+        )
+        report.findings.extend(_split_ambiguous(source_findings, ambiguous_refs, stats, "s1_s2"))
     if ipc and pads:
-        report.findings.extend(_timed(stats, "ipc_coverage", lambda: _check_ipc_coverage(ipc, pads, s1, stats)))
-        report.findings.extend(_timed(stats, "pad_coords", lambda: _check_pad_coordinates(ipc, pads)))
+        bridge_findings = _timed(stats, "ipc_coverage", lambda: _check_ipc_coverage(ipc, pads, s1, stats))
+        bridge_findings.extend(_timed(stats, "pad_coords", lambda: _check_pad_coordinates(ipc, pads)))
+        report.findings.extend(_split_ambiguous(bridge_findings, ambiguous_refs, stats, "s2_ipc"))
 
     # 角色分类：先判断"这是什么"，再决定要不要检查。拿不准的不硬判。
     device_roles = roles.classify_table(data.components)
     device_roles = roles.classify_pads(pads, device_roles)
     mechanical_refs = {ref for ref, role in device_roles.items() if role.role == roles.MECHANICAL}
+
+    # 钻孔 vs 焊盘：独立几何证据，不受 artwork 门控影响；需要先有角色分类才能跳过结构孔
+    if data.drills:
+        report.findings.extend(
+            _timed(
+                stats,
+                "drill_vs_pads",
+                lambda: _check_drill_vs_pads(data.drills, ipc, data.ipc_vias, mechanical_refs),
+            )
+        )
+
     if device_roles:
         counts = {}
         for role in device_roles.values():
@@ -1326,13 +1664,43 @@ def run_check_data(
     if data.components is not None:
         stats["board_components"] = len(data.components.components)
         if data.cpl:
-            report.findings.extend(_timed(stats, "cpl_vs_board", lambda: _check_cpl_vs_board(data.cpl, data.components, data.pads)))
+            report.findings.extend(
+        _timed(stats, "cpl_vs_board", lambda: _check_cpl_vs_board(data.cpl, data.components, data.pads, duplicates))
+    )
         if data.bom:
             report.findings.extend(_check_bom_vs_board(data.bom, data.components, device_roles))
     elif data.cpl and data.bom and pads:
         # 没有器件位姿源时退化为焊盘级对账（只能查位号集合，查不了旋转）
         report.findings.extend(_check_refdes_sets(data.cpl, data.bom, pads))
     report.findings.extend(_check_stackup(data.stackup, images))
+
+    # 证据范围：缺证据或跳过物理检查时，必须显式登记为"不可判"。
+    # 否则"没检查到问题"会被读成"完整检查后没有问题"——这是签核最危险的混淆。
+    gaps: list[tuple[str, str, str]] = []
+    if s1 is None or not s1.nets:
+        gaps.append(("EVIDENCE_MISSING_S1", "s1", "原理图网表缺失或为空，S1 侧对账没有执行"))
+    if pads is None or not pads.pads:
+        gaps.append(("EVIDENCE_MISSING_PADS", "s2", "PCB 焊盘缺失或为空，S2 侧对账没有执行"))
+    if ipc is None or not ipc.pads:
+        gaps.append(("EVIDENCE_MISSING_IPC", "ipc356", "IPC-356 焊盘缺失或为空，S3 侧对账没有执行"))
+    if not with_artwork:
+        gaps.append(
+            ("ARTWORK_CHECK_SKIPPED", "artwork", "--no-artwork：本次没有做物理铜连通性检查，结论只覆盖源侧")
+        )
+    for gap_code, gap_scope, gap_reason in gaps:
+        report.mark_unjudged(gap_code, gap_scope, gap_reason)
+    if gaps:
+        report.findings.append(
+            Finding(
+                code="SIGNOFF_SCOPE_PARTIAL",
+                severity="info",
+                message="本次签核的证据范围不完整：" + "；".join(reason for _, _, reason in gaps),
+                expected="四源齐全（S1/S2/S3/工艺）且物理连通性已检查",
+                actual=f"缺少 {len(gaps)} 项证据或检查",
+                evidence={"gaps": [{"code": code, "scope": scope, "reason": reason} for code, scope, reason in gaps]},
+            )
+        )
+        stats["evidence_gaps"] = [code for code, _, _ in gaps]
 
     report.stats = stats
     report.inputs = data.inputs

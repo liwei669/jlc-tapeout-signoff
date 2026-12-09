@@ -80,7 +80,7 @@ def _shift_drills(data: PackageData, dx: float, dy: float, plated_only: bool = T
     return Mutant(
         name=f"drill_shift_{dx:+.2f}_{dy:+.2f}",
         kind="drill_shift",
-        codes=ARTWORK_CODES,
+        codes=("DRILL_HOLE_OFFSET", "DRILL_HOLE_MISSING") + ARTWORK_CODES,
         apply=apply,
         undo=undo,
         detail=f"金属化孔整体偏移 ({dx:+.2f}, {dy:+.2f}) mm，模拟钻孔对位错误",
@@ -101,7 +101,7 @@ def _delete_pth(data: PackageData) -> Mutant:
     return Mutant(
         name="drill_delete_plated",
         kind="drill_delete",
-        codes=ARTWORK_CODES,
+        codes=("DRILL_HOLE_MISSING",) + ARTWORK_CODES,
         apply=apply,
         undo=undo,
         detail="删掉全部金属化孔，模拟钻孔文件漏孔/漏导出",
@@ -307,7 +307,7 @@ def _drop_net_pin(data: PackageData, net: str, pin) -> Mutant:
     return Mutant(
         name=f"s1_drop_pin_{pin[0]}.{pin[1]}",
         kind="netlist_drop",
-        codes=("S1_S2_PIN_MISSING", "S1_S2_NET_SPLIT", "S1_S2_PIN_EXTRA", "S1_S2_NET_MERGE"),
+        codes=("S1_S2_PIN_MISSING", "S1_S2_NET_SPLIT", "S1_S2_PIN_EXTRA", "S1_S2_NET_MERGE", "S1_S2_TOPOLOGY_MISMATCH"),
         apply=apply,
         undo=undo,
         detail=f"从原理图网表 {net} 里删掉引脚 {pin[0]}.{pin[1]}，模拟改版后网表不同步",
